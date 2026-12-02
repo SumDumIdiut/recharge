@@ -11,6 +11,7 @@ import { registerNodeDefs } from './nodes/content.js';
 import { AmpMap } from './core/map.js';
 import { contentLayerOf, type EditorLayer } from './core/layers.js';
 import type { Json } from './core/types.js';
+import { isConsumedObject } from './core/foreign.js';
 import { BACKDROPS } from './backdrop.js';
 
 export { CELL, cellKey, parseKey } from './core/types.js';
@@ -93,6 +94,12 @@ export function fromMapJson(json: Json): AmpMap {
     }
   } else {
     for (const c of CONTENT) c.fromJson(json, map);
+    // what the content types turned into cells is written back from those cells, so drop it from the file's own object list
+    // (kept, a deleted tile or sign would come back on the next save, and the rest would be written twice)
+    const group = Array.isArray(json.groups) ? (json.groups[0] as Json | undefined) : undefined;
+    if (group && Array.isArray(group.objects)) {
+      map.raw = { ...json, groups: [{ ...group, objects: (group.objects as unknown[]).filter((o) => !isConsumedObject(o)) }, ...(json.groups as Json[]).slice(1)] };
+    }
   }
   return map;
 }

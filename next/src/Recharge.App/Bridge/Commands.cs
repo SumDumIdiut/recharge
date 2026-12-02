@@ -52,6 +52,7 @@ namespace Recharge.App.Bridge
             GameCommands.Register(registry);
             UpdateCommands.Register(registry);
             PerfCommands.Register(registry);
+            registry.Register("notify.show", NotifyCommands.Show);
             // whatever changes what is installed also drops the installed-scan memo (it checks file times as well; this is the exact rule)
             foreach (string name in InvalidatesInstalled)
             {

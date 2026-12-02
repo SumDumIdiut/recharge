@@ -1,7 +1,8 @@
 /** Placeable things: a spring, a checkpoint, a sign. One per cell; they save as the game's own object types. */
 import type { AmpMap } from '../core/map.js';
 import { eachLayer } from '../core/layers.js';
-import { CELL, parseKey, type Json } from '../core/types.js';
+import { CELL, cellKey, parseKey, type Json } from '../core/types.js';
+import { foreignObjects } from '../core/foreign.js';
 import type { JsonSink } from './sink.js';
 import { courseById, courses } from './coursedata.js';
 import { ampLayer, groupOption, numberOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
@@ -149,6 +150,29 @@ export const objects: ContentType = {
   },
   fromJson(json: Json, map: AmpMap) {
     const pairs = ampLayer(json, OBJECTS);
-    if (pairs) for (const [k, v] of pairs) if (v && typeof v === 'object' && ['spring', 'checkpoint', 'courseCheckpoint', 'sign'].includes((v as PlacedObject).t)) map.layer(OBJECTS).set(k, v);
+    if (pairs) { for (const [k, v] of pairs) if (v && typeof v === 'object' && ['spring', 'checkpoint', 'courseCheckpoint', 'sign'].includes((v as PlacedObject).t)) map.layer(OBJECTS).set(k, v); return; }
+    // a map made elsewhere: its signs, springs and checkpoints, each in the cell the save would put it back in
+    const data = map.layer(OBJECTS);
+    const rgbHex = (c: unknown): string | undefined => Array.isArray(c) && c.length >= 3 ? '#' + c.slice(0, 3).map((n) => Math.round(Math.max(0, Math.min(1, +n || 0)) * 255).toString(16).padStart(2, '0')).join('') : undefined;
+    const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+    for (const o of foreignObjects(json)) {
+      const x = num(o.x), y = num(o.y);
+      if (x === undefined || y === undefined) continue;
+      const group = typeof o.group === 'string' && o.group ? { group: o.group } : {};
+      let v: PlacedObject | null = null;
+      if (o.type === 'sign') {
+        const color = rgbHex(o.color);
+        v = { t: 'sign', text: typeof o.text === 'string' ? o.text : 'Sign', ...(num(o.width) !== undefined ? { width: num(o.width) } : {}), ...(num(o.height) !== undefined ? { height: num(o.height) } : {}), ...(color ? { color } : {}), ...(num(o.alpha) !== undefined && o.alpha !== 1 ? { alpha: num(o.alpha) } : {}), ...group };
+      } else if (o.type === 'spring') {
+        v = { t: 'spring', ...(num(o.strength) !== undefined ? { strength: num(o.strength) } : {}), ...(num(o.upForce) !== undefined ? { upForce: num(o.upForce) } : {}), ...group };
+      } else if (o.type === 'checkpoint') {
+        const t = o.courseCheckpoint === true ? 'courseCheckpoint' : 'checkpoint';
+        const trig = o.trigger as Partial<Trigger> | undefined;
+        v = { t, ...(trig && typeof trig === 'object' ? { trig: Object.fromEntries((['w', 'h', 'dx', 'dy'] as const).filter((k) => num(trig[k]) !== undefined).map((k) => [k, trig[k]])) as Partial<Trigger> } : {}), ...(typeof o.course === 'string' && o.course ? { course: o.course } : {}), ...group } as PlacedObject;
+      }
+      if (!v) continue;
+      const cell = cellKey(Math.round((x - CELL / 2) / CELL), Math.round((y - LIFT[v.t]) / CELL));
+      if (!data.has(cell)) data.set(cell, v);
+    }
   },
 };

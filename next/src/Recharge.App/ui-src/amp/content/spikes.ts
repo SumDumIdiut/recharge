@@ -3,6 +3,7 @@ import type { AmpMap } from '../core/map.js';
 import { eachLayer } from '../core/layers.js';
 import type { Json } from '../core/types.js';
 import { cellKey, parseKey } from '../core/types.js';
+import { SPIKE_TILEMAPS, foreignTiles, quarterTurnsOf } from '../core/foreign.js';
 import { solidAt } from './blocks.js';
 import { mossCovers } from './moss.js';
 import { rotMatrix, type JsonSink } from './sink.js';
@@ -188,6 +189,14 @@ export const spikes: ContentType = {
   },
   fromJson(json: Json, map: AmpMap) {
     const pairs = ampLayer(json, SPIKES);
-    if (pairs) for (const [k, v] of pairs) if (parseSpike(v)) map.layer(SPIKES).set(k, v);
+    if (pairs) { for (const [k, v] of pairs) if (parseSpike(v)) map.layer(SPIKES).set(k, v); return; }
+    // a map made elsewhere: its spike tiles, the kind from the tilemap, the direction from the tile and its matrix
+    for (const t of foreignTiles(json)) {
+      if (!SPIKE_TILEMAPS.has(t.tilemap)) continue;
+      const kind = t.tilemap === 'blueSpikes' ? 'blue' : t.tilemap === 'orangeSpikes' ? 'orange' : DEFS.dark.some((d) => d[0] === t.name) ? 'dark' : 'spike';
+      const base = DEFS[kind].find((d) => d[0] === t.name)?.[1] ?? 0;
+      const color = t.color ? '#' + t.color.slice(0, 3).map((n) => Math.round(Math.max(0, Math.min(1, +n || 0)) * 255).toString(16).padStart(2, '0')).join('') : undefined;
+      map.layer(SPIKES).set(cellKey(t.x, t.y), spikeValue(kind, (base + quarterTurnsOf(t.matrix)) % 4, color));
+    }
   },
 };

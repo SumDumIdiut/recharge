@@ -137,6 +137,49 @@ function presetsPanel(env: Env): HTMLElement[] {
   ];
 }
 
+/** Ready-made name gradients: 2-4 #rrggbb stops and an angle (all valid as linear-gradient name colours). */
+const NAME_GRADIENTS: { label: string; colors: string[]; angle: number }[] = [
+  { label: 'Sunset', colors: ['#ff9a3c', '#ff4d8d'], angle: 90 },
+  { label: 'Ocean', colors: ['#3ce6e6', '#1c4dd2'], angle: 135 },
+  { label: 'Aurora', colors: ['#41f88d', '#3a7bff', '#9a5cff'], angle: 100 },
+  { label: 'Ember', colors: ['#ffe14d', '#ff9a3c', '#ff3c3c'], angle: 90 },
+  { label: 'Frost', colors: ['#ffffff', '#bfe8ff', '#5cb4ff'], angle: 105 },
+  { label: 'Neon', colors: ['#ff4fd8', '#4dd8ff'], angle: 45 },
+  { label: 'Vaporwave', colors: ['#ff9ad5', '#c9a0ff', '#9ad5ff'], angle: 120 },
+  { label: 'Forest', colors: ['#b6ff3c', '#41f88d', '#2f7a4a'], angle: 160 },
+  { label: 'Gold', colors: ['#fff3b0', '#e8c14b', '#9a7418'], angle: 100 },
+  { label: 'Candy', colors: ['#ff7ac8', '#ffffff', '#7ad7ff'], angle: 90 },
+  { label: 'Lava', colors: ['#ffe14d', '#ff5d3c', '#7a0f2a'], angle: 180 },
+  { label: 'Galaxy', colors: ['#c63ed8', '#4c5cff', '#3ce6e6'], angle: 135 },
+  { label: 'Mint', colors: ['#d4ffea', '#41f88d'], angle: 90 },
+  { label: 'Berry', colors: ['#d23ca8', '#6a3cd2'], angle: 70 },
+  { label: 'Sakura', colors: ['#ffb7d5', '#ff7ac8', '#c63ed8'], angle: 135 },
+  { label: 'Rainbow', colors: ['#ff4d4d', '#ffe14d', '#41f88d', '#4d8dff'], angle: 90 },
+  { label: 'Steel', colors: ['#e6eef5', '#8aa0b4', '#4a5a6a'], angle: 180 },
+  { label: 'Toxic', colors: ['#b6ff3c', '#ffe14d'], angle: 45 },
+  { label: 'Twilight', colors: ['#ff7a5c', '#c63ed8', '#2a2f8a'], angle: 200 },
+  { label: 'Ice fire', colors: ['#5cb4ff', '#ffffff', '#ff5d3c'], angle: 90 },
+];
+
+function nameGradientCss(g: { colors: string[]; angle: number }): string {
+  return 'linear-gradient(' + g.angle + 'deg, ' + g.colors.join(', ') + ')';
+}
+
+function nameGradientGrid(ctx: Ctx): HTMLElement {
+  const grid = h('div', { className: 'pe-presets' });
+  const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((c, i) => c.toLowerCase() === b[i]);
+  for (const g of NAME_GRADIENTS) {
+    const cur = ctx.get().name;
+    const on = cur.mode === 'gradient' && cur.angle === g.angle && same(cur.colors, g.colors);
+    const art = h('span', { className: 'pe-preset-art' });
+    art.style.background = nameGradientCss(g);
+    const b = h('button', { className: 'pe-preset' + (on ? ' is-on' : ''), title: g.label, attrs: { type: 'button' } }, art, h('span', { className: 'pe-preset-name', text: g.label }));
+    b.addEventListener('click', () => { ctx.change((e) => { e.name.mode = 'gradient'; e.name.colors = g.colors.slice(); e.name.angle = g.angle; }); ctx.rebuild(); });
+    grid.appendChild(b);
+  }
+  return grid;
+}
+
 /* ---------------- name ---------------- */
 
 function namePanel(env: Env): HTMLElement[] {
@@ -147,6 +190,7 @@ function namePanel(env: Env): HTMLElement[] {
   ];
   if (n().mode === 'solid') rows.push(plainColorRow(ctx, 'Name colour', '', () => n().colors[0], (e, v) => { e.name.colors[0] = v; }, 'name:c0', 'color'));
   if (n().mode === 'gradient') {
+    rows.push(row('Gradient presets (' + NAME_GRADIENTS.length + ')', 'Pick one, then tweak the colours or angle below.', nameGradientGrid(ctx), NAME_GRADIENTS.map((g) => g.label).join(' ')));
     rows.push(stopsRow(ctx, 'Gradient colours', 'Up to 4 stops.', () => n().colors, (e, v) => { e.name.colors = v; }, 2, LIMITS.nameStops, 'name:stops', 'stops'));
     rows.push(sliderRow(ctx, 'Gradient angle', '', 0, 360, 5, '°', () => n().angle, (e, v) => { e.name.angle = v; }, 'name:angle', 'direction'));
   }

@@ -7,6 +7,7 @@ import { openFeed, type FeedEvent } from './events.js';
 import { currentUser, onSession, sessionReady } from '../account/session.js';
 import { go } from '../navigation.js';
 import { toast } from '../components/toast.js';
+import { notifyDesktop } from './desktopNotify.js';
 import { messagesRoute, normalizeConversation, normalizeMessage, type Conversation, type Message } from './model.js';
 
 export interface MsgAlert { convId: string; from: string; group: string; text: string; ts: number }
@@ -80,6 +81,7 @@ function handle(event: FeedEvent): void {
   const preview = previewOf(m);
   const label = group ? group + ' · ' + m.from : m.from;
   toast(label + ': ' + preview, 'info', () => go(messagesRoute(convId)));
+  notifyDesktop(label, preview);
   items = items.filter((x) => x.convId !== convId);   // one entry per conversation, newest first
   items.unshift({ convId, from: m.from, group, text: preview, ts: m.ts });
   if (items.length > 24) items = items.slice(0, 24);

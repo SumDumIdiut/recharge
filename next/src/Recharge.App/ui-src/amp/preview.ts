@@ -3,6 +3,7 @@
  * renderer as the editor (content modules + the game's tile sprites). Cheap: one small canvas per map, cached by id and revision.
  */
 import { loadAtlas, type Atlas } from './atlas.js';
+import { backdropImage, drawBackdrop, onBackdropLoaded } from './backdrop.js';
 import { ATLAS_INDEX } from './atlas-index.js';
 import { gate } from './content/course.js';
 import type { DrawEnv } from './content/types.js';
@@ -48,6 +49,23 @@ function gatesOf(json: Json): Array<{ x: number; y: number; color: string }> {
   return out;
 }
 
+/** The built-in backdrop a map names (`background` is a name; an object/custom image is not available here), else null. */
+function backdropOf(json: Json): string | null {
+  const id = json.background;
+  return typeof id === 'string' && id !== 'none' ? id : null;
+}
+
+/** Start loading the map's backdrop and wait for it (briefly), so the one-shot render can draw it. */
+function whenBackdropReady(json: Json): Promise<void> {
+  const id = backdropOf(json);
+  if (!id || backdropImage(id)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => { off(); clearTimeout(t); resolve(); };
+    const off = onBackdropLoaded(() => { if (backdropImage(id)) done(); });
+    const t = setTimeout(done, 1500);
+  });
+}
+
 /** Draw a map file's picture into a fresh canvas, fit to its content. Returns null when there is nothing to show. */
 export function renderPreviewCanvas(json: Json, atlas: Atlas, width = PREVIEW_W, height = PREVIEW_H): HTMLCanvasElement | null {
   const cv = document.createElement('canvas');
@@ -77,6 +95,9 @@ export function renderPreviewCanvas(json: Json, atlas: Atlas, width = PREVIEW_W,
   const ox = (width - (b.x1 - b.x0) * scale) / 2, oy = (height - (b.y1 - b.y0) * scale) / 2;
   const at = (x: number, y: number): [number, number] => [ox + (x - b.x0) * scale, oy + (b.y1 - y - 1) * scale];
   const size = Math.max(1, scale);
+  // the map's own backdrop behind everything (a named built-in; custom/unknown images keep the plain fill)
+  const bg = backdropOf(json);
+  if (bg) drawBackdrop(ctx, bg, ((b.x0 + b.x1) / 2) * CELL, ((b.y0 + b.y1) / 2) * CELL, scale / CELL, width, height, false);
   if (map) {
     drawLive(env, map, at, size, 'under');
     for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) {
@@ -119,6 +140,7 @@ export function mapPreviewUrl(id: string, revision: string, load: () => Promise<
       const json = await load();
       if (!json) return null;
       const atlas = await loadAtlas();
+      await whenBackdropReady(json);
       const cv = renderPreviewCanvas(json, atlas);
       return cv ? cv.toDataURL('image/png') : null;
     })().catch(() => null);

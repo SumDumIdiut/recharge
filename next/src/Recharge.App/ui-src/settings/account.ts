@@ -2,7 +2,8 @@ import { h } from '../dom.js';
 import { button } from '../components/button.js';
 import { openAuthModal } from '../account/index.js';
 import { currentUser, onSession } from '../account/session.js';
-import { panel, row, type Section } from './ui.js';
+import { panel, row, switchControl, setSwitch, type Section } from './ui.js';
+import { desktopNotifyEnabled, setDesktopNotify } from '../social/desktopNotify.js';
 
 export function accountSection(): Section {
   const who = h('span', { className: 'path-value', text: 'Not signed in' });
@@ -25,5 +26,10 @@ export function accountSection(): Section {
   };
   paint();
   const off = onSession(paint);
-  return { node: panel('Account', row('Account', 'Your Recharge hub account.', who), links), dispose: off };
+  const desktop = switchControl('Desktop notifications for messages', desktopNotifyEnabled(), (on) => { setDesktopNotify(on); setSwitch(desktop, on); });
+  return {
+    node: panel('Account', row('Account', 'Your Recharge hub account.', who), links,
+      row('Desktop notifications for messages', 'Also show a system notification for new messages while Recharge is in the background.', desktop)),
+    dispose: off,
+  };
 }

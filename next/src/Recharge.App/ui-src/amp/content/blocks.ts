@@ -2,6 +2,7 @@
 import type { AmpMap } from '../core/map.js';
 import { eachLayer, dataLayer } from '../core/layers.js';
 import { cellKey, parseKey, type Cell, type Json } from '../core/types.js';
+import { BLOCK_TILEMAPS, foreignTiles } from '../core/foreign.js';
 import { TILESETS, quarterTileName, resolveCell, tileSet, joinGroup, type Resolved } from '../tiling.js';
 import { drawResolved } from '../tileart.js';
 import { mossCovers } from './moss.js';
@@ -110,8 +111,14 @@ export const blocks: ContentType = {
       }
       return;
     }
-    // a map made elsewhere: whatever ground tiles it names, drawn as plate
-    for (const c of groundCells(json)) map.layer(BLOCKS).set(cellKey(c.x, c.y), 'plate');
+    // a map made elsewhere: every block tile it names, as the tile set of its tilemap and family (background tiles go to the background layer)
+    const back = map.layerDefs.find((l) => l.role === 'back');
+    for (const t of foreignTiles(json)) {
+      if (!BLOCK_TILEMAPS.has(t.tilemap)) continue;
+      const set = foreignSet(t.tilemap, t.name);
+      if (t.tilemap === 'Background' && !back) continue;
+      map.layer(t.tilemap === 'Background' ? dataLayer(BLOCKS, back!.id) : BLOCKS).set(cellKey(t.x, t.y), set.id);
+    }
   },
 };
 
@@ -120,6 +127,13 @@ export const blockLayerId = (layerId: string): string => dataLayer(BLOCKS, layer
 function fallback(env: DrawEnv, x: number, y: number, s: number): void {
   env.ctx.fillStyle = '#55584f';
   env.ctx.fillRect(x, y, s, s);
+}
+
+/** The tile set a foreign tile belongs to: on its tilemap, the one whose family prefixes its name (else the tilemap's first). */
+export function foreignSet(tilemap: string, name: string): (typeof TILESETS)[number] {
+  const own = TILESETS.filter((s) => s.tilemap === tilemap);
+  const fam = own.filter((s) => name.startsWith(s.family)).sort((a, b) => b.family.length - a.family.length)[0];
+  return fam || own[0] || TILESETS[0];
 }
 
 /** Cells of ground tiles named in a game map file (tileLayers, and `tile` objects), for maps that carry no `amp` block. */
