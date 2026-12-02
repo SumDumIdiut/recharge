@@ -10,6 +10,8 @@ import { ampLayer, type Brush, type ContentType, type DrawEnv, type OptionDef } 
 
 export const SPIKES = 'spikes';
 
+const hexToRgb = (h: string): number[] => [1, 3, 5].map((i) => Math.round((parseInt(h.slice(i, i + 2), 16) / 255) * 1000) / 1000);
+
 interface Kind { tilemap: string; label: string; color: string }
 
 export const KINDS: Record<string, Kind> = {
@@ -34,14 +36,23 @@ const DEFS: Record<string, Array<[string, number, number]>> = {
 /** A spike's direction: 0 up (on the floor), 1 left (on a right wall), 2 down (on the ceiling), 3 right (on a left wall); or 'a': it sits on whatever it touches. */
 export type SpikeTurn = number | 'a';
 
-export function parseSpike(value: unknown): { kind: string; turn: SpikeTurn } | null {
+/** A spike's author colour: "#rrggbb" multiplies its tile; white (or none) leaves the tile as the game draws it. */
+const HEX = /^#[0-9a-f]{6}$/i;
+const tint = (color: string | undefined): string | undefined => (color && HEX.test(color) && color.toLowerCase() !== '#ffffff' ? color.toLowerCase() : undefined);
+
+/** Stored form: "kind:turn" or, with a colour, "kind:turn:#rrggbb" (older maps have no third part). */
+const spikeValue = (kind: string, turn: SpikeTurn, color?: string): string => kind + ':' + turn + (tint(color) ? ':' + tint(color) : '');
+
+export function parseSpike(value: unknown): { kind: string; turn: SpikeTurn; color?: string } | null {
   if (typeof value !== 'string') return null;
-  const c = value.indexOf(':');
-  const kind = value.slice(0, c), t = value.slice(c + 1);
-  if (!KINDS[kind]) return null;
-  if (t === 'a') return { kind, turn: 'a' };
+  const parts = value.split(':');
+  const kind = parts[0], t = parts[1];
+  if (!KINDS[kind] || t === undefined) return null;
+  const color = tint(parts[2]);
+  if (t === 'a') return { kind, turn: 'a', ...(color ? { color } : {}) };
   const turn = +t;
-  return turn >= 0 && turn <= 3 && Number.isInteger(turn) ? { kind, turn } : null;
+  if (!(turn >= 0 && turn <= 3 && Number.isInteger(turn))) return null;
+  return { kind, turn, ...(color ? { color } : {}) };
 }
 
 /**
@@ -105,7 +116,7 @@ export const spikes: ContentType = {
   roles: ['main'],
   exclusive: true,
   brushes: Object.entries(KINDS).map(([id, k]): Brush => ({ id, label: k.label, group: 'Spikes', thumb: { tile: spikeTile(id, 0).name, color: k.color } })),
-  place: (brush) => brush.id + ':a',
+  place: (brush) => spikeValue(brush.id, 'a'),
   brushOf: (value) => {
     const s = parseSpike(value);
     const b = s && spikes.brushes.find((x) => x.id === s.kind);
@@ -116,23 +127,48 @@ export const spikes: ContentType = {
       key: 'kind', label: 'Variant', type: 'select', choices: Object.entries(KINDS).map(([value, k]) => ({ value, label: k.label })),
       hint: 'Blue and orange spikes switch with the colour-swap blocks.',
       get: (v) => parseSpike(v)?.kind ?? 'spike',
-      set: (v, x) => String(x) + ':' + (parseSpike(v)?.turn ?? 'a'),
+      set: (v, x) => spikeValue(String(x), parseSpike(v)?.turn ?? 'a', parseSpike(v)?.color),
     },
     {
       key: 'turn', label: 'Direction', type: 'select', choices: DIRECTIONS, hint: 'Which way the spike points (, and . turn it). Auto sits it on the floor, wall or ceiling it touches.',
       get: (v) => String(parseSpike(v)?.turn ?? 'a'),
-      set: (v, x) => (parseSpike(v)?.kind ?? 'spike') + ':' + (x === 'a' ? 'a' : Number(x)),
+      set: (v, x) => spikeValue(parseSpike(v)?.kind ?? 'spike', x === 'a' ? 'a' : Number(x), parseSpike(v)?.color),
+    },
+    {
+      key: 'color', label: 'Colour', type: 'color', hint: 'Tints the spike. White keeps the normal look.',
+      get: (v) => parseSpike(v)?.color ?? '#ffffff',
+      set: (v, x) => { const s = parseSpike(v); return s ? spikeValue(s.kind, s.turn, String(x)) : v; },
     },
   ],
   rotate(value, by) {
     const s = parseSpike(value);
-    return s ? s.kind + ':' + ((((s.turn === 'a' ? by : s.turn + by) % 4) + 4) % 4) : value;
+    return s ? spikeValue(s.kind, (((s.turn === 'a' ? by : s.turn + by) % 4) + 4) % 4, s.color) : value;
   },
   draw(env: DrawEnv, map, x, y, value, sx, sy, size, dl) {
     const s = parseSpike(value);
     if (!s) return;
     const t = spikeTile(s.kind, spikeTurn(map, dl, x, y, s));
-    if (!env.atlas.draw(env.ctx, t.name, sx, sy, size, { matrix: t.matrix as [number, number, number, number] })) {
+    const opts = { matrix: t.matrix as [number, number, number, number] };
+    if (s.color && typeof document !== 'undefined') {
+      // multiply the tile by the colour (as the game's tint does), keeping the tile's own shape
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = Math.max(1, Math.ceil(size));
+      const c2 = cv.getContext('2d');
+      const piece = document.createElement('canvas');
+      piece.width = piece.height = cv.width;
+      const c3 = piece.getContext('2d');
+      if (c2 && c3 && env.atlas.draw(c3, t.name, 0, 0, cv.width, opts)) {
+        c2.fillStyle = s.color;
+        c2.fillRect(0, 0, cv.width, cv.width);
+        c2.globalCompositeOperation = 'multiply';
+        c2.drawImage(piece, 0, 0);
+        c2.globalCompositeOperation = 'destination-in';
+        c2.drawImage(piece, 0, 0);
+        env.ctx.drawImage(cv, sx, sy, size, size);
+        return;
+      }
+    }
+    if (!env.atlas.draw(env.ctx, t.name, sx, sy, size, opts)) {
       env.ctx.fillStyle = KINDS[s.kind].color;
       env.ctx.fillRect(sx + size * 0.25, sy + size * 0.25, size * 0.5, size * 0.5);
     }
@@ -144,7 +180,9 @@ export const spikes: ContentType = {
         if (!s) continue;
         const c = parseKey(key);
         const t = spikeTile(s.kind, spikeTurn(map, dl, c.x, c.y, s));
-        sink.tile(t.tilemap, t.name, c.x, c.y, t.matrix);
+        // a coloured spike goes as a tile object carrying its tint (the game paints it on a tinted copy of the tilemap)
+        if (s.color) sink.objects.push({ type: 'tile', tilemap: t.tilemap, tileName: t.name, cellX: c.x, cellY: c.y, matrix: t.matrix, color: hexToRgb(s.color), amp: true });
+        else sink.tile(t.tilemap, t.name, c.x, c.y, t.matrix);
       }
     }
   },

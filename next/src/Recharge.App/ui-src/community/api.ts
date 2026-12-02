@@ -88,12 +88,12 @@ export function hubImage(path: string): Promise<string | null> {
   let pending = blobs.get(path);
   if (!pending) {
     pending = call<{ status: number; mime: string; data: string }>('account.image', { path }).then((reply) => {
-      if (reply.status !== 200 || !reply.data) return null;
+      if (reply.status !== 200 || !reply.data) { blobs.delete(path); return null; }
       const raw = atob(reply.data);
       const bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
       return URL.createObjectURL(new Blob([bytes], { type: reply.mime }));
-    }).catch(() => null);
+    }).catch(() => { blobs.delete(path); return null; });
     blobs.set(path, pending);
   }
   return pending;

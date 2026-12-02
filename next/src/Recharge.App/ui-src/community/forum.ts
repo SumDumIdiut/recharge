@@ -117,13 +117,21 @@ export function forumList(): View {
     try {
       const page = normalizeThreadPage(await hubJson('GET', '/api/forum?' + query.toString()));
       if (disposed || mine !== sequence) return;
+      if (page.threads.length === 0 && state.page > 1) { state.page = 1; void load(); return; }
+      state.page = page.page;
       list.replaceChildren();
       pager.replaceChildren();
       if (page.threads.length === 0) {
         list.appendChild(state.q || state.category || state.status
           ? emptyState('forum', 'No threads match', 'Try a different search or clear the filters.', {
             label: 'Clear filters', kind: 'secondary',
-            onClick: () => { state.q = state.category = state.status = ''; state.page = 1; go('#/community/forum'); void load(); },
+            onClick: () => {
+              state.q = state.category = state.status = ''; state.page = 1;
+              const select = statusSelect.querySelector('select');
+              if (select) select.value = '';
+              const all = categoryChips.querySelector('.chip') as HTMLElement | null;
+              if (all) all.click(); else void load();
+            },
           })
           : emptyState('forum', 'No threads yet', 'Be the first to start a conversation.', { label: 'New thread', onClick: () => { if (needLogin(openNewThread)) openNewThread(); } }));
         return;

@@ -12,7 +12,7 @@ import { currentUser } from '../account/session.js';
 import { HubError, hubForm, hubImage, hubJson } from './api.js';
 import { categoryBadge, needLogin, statusBadge, type View } from './forum.js';
 import {
-  CATEGORIES, LIM, isVideoPath, normalizeThread, validateImages, validateReply, validateThread,
+  CATEGORIES, LIM, isVideoPath, normalizeThread, validateReply, validateThread,
   type Post, type Reply, type Thread,
 } from './format.js';
 import { counter, field, formError, imagePicker, textArea, textInput } from './forms.js';
@@ -310,7 +310,7 @@ export function threadView(id: number): View {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (busy) return;
-      const problem = validateReply(body.value) || validateImages(pictures.files(), LIM.replyImages);
+      const problem = validateReply(body.value) || pictures.error();
       if (problem) { error.show(problem); return; }
       busy = true;
       save.disabled = true;

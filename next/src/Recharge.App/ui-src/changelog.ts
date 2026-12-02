@@ -19,6 +19,16 @@ interface ReleaseNotes {
 
 let started = false;
 
+/** True when the earlier version-keyed changelog had already recorded a value — i.e. this build-keyed
+ *  boot follows an update from a build that ran the feature, not a fresh install. */
+function hadOldVersionChangelog(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('recharge:changelogSeenVersion') !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Text nodes only: bullets become list items, other lines keep their own paragraphs and line breaks. */
 function notesBody(notes: string): HTMLElement {
   const body = h('div', { className: 'changelog-notes' });
@@ -69,7 +79,11 @@ export async function initChangelog(): Promise<void> {
   if (!Number.isInteger(build) || build <= 0) return;
 
   const seen = readSeenBuild();
-  if (!shouldShowChangelog(seen, build)) {
+  // First build-keyed boot (seen === null): if the older version-keyed changelog
+  // had already run, the user updated INTO this build — show it once rather than
+  // recording silently. A truly fresh install has neither key, so it stays quiet.
+  const updated = seen !== null ? shouldShowChangelog(seen, build) : hadOldVersionChangelog();
+  if (!updated) {
     if (seen === null) writeSeenBuild(build);
     return;
   }

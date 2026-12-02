@@ -399,7 +399,16 @@ internal sealed class SavePicker
         if (_input.gameObject.activeSelf)
             // Match the dividers' inset (width * .84) so the field sits inside the
             // panel's rounded border instead of overhanging it.
-            Place((RectTransform)_input.transform, width * 0.84f, Mathf.Min(step * 0.9f, 44f), Padding + 1.5f * step);
+        {
+            // Stay strictly inside the row tile (buttons span width - 2*Padding):
+            // never wider than the dividers or the tile minus an extra inset, and
+            // never taller than the row minus a gap on both sides.
+            var fieldWidth = Mathf.Max(40f, Mathf.Min(width * 0.84f, width - 4 * Padding));
+            var fieldHeight = Mathf.Max(16f, Mathf.Min(step - Padding, 44f));
+            Place((RectTransform)_input.transform, fieldWidth, fieldHeight, Padding + 1.5f * step);
+            var viewport = _input.textViewport;
+            if (viewport != null) { viewport.offsetMin = new Vector2(10f, 2f); viewport.offsetMax = new Vector2(-10f, -2f); }
+        }
         if (_statusPanel.gameObject.activeSelf) LayoutStatus(area, x + width + Margin, y, width, height);
     }
 

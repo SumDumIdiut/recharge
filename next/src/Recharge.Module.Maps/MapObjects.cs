@@ -239,7 +239,22 @@ internal static class MapObjects
         // A level tilemap that's switched off in this map's state (the overgrowth's
         // thorn vines at the start of the game): paint the map's own copy, which is on.
         else if (w.Overlay && !tilemap.gameObject.activeInHierarchy) tilemap = w.OwnTilemap(tilemapName + " (map)", tilemapName);
+        // An author-coloured spike: the map's own copy of the spike tilemap, tinted
+        // (a tilemap's material ignores tint, so it takes a sprite one).
+        Color? tint = null;
+        if (tilemapName.EndsWith("Spikes") && obj["color"] is JArray tc && tc.Count >= 3)
+        {
+            tint = new Color(tc[0].Value<float>(), tc[1].Value<float>(), tc[2].Value<float>(), 1f);
+            tilemap = w.OwnTilemap(tilemapName + " tint " + ColorUtility.ToHtmlStringRGB(tint.Value), tilemapName);
+        }
         tilemap = Grouped(w, tilemap, tilemapName, obj);
+        if (tint.HasValue)
+        {
+            tilemap.color = tint.Value;
+            var lit = RealAssetPalette.Get<SpringScript>()?.GetComponentInChildren<SpriteRenderer>(true);
+            var tr = tilemap.GetComponent<TilemapRenderer>();
+            if (lit != null && tr != null) tr.sharedMaterial = lit.sharedMaterial;
+        }
         // The map's own background blocks are drawn in front of the level's scenery.
         if (w.Overlay && tilemapName == "Background")
         {
