@@ -8,11 +8,11 @@ import { selectControl } from '../components/select.js';
 import { toast } from '../components/toast.js';
 import { describeError } from '../bridge.js';
 import { relativeTime } from '../create/format.js';
-import { currentUser } from '../account/session.js';
+import { currentUser, canModerate } from '../account/session.js';
 import { HubError, hubForm, hubImage, hubJson } from './api.js';
 import { categoryBadge, needLogin, statusBadge, type View } from './forum.js';
 import {
-  CATEGORIES, LIM, isVideoPath, normalizeThread, validateReply, validateThread,
+  CATEGORIES, LIM, cleanText, isVideoPath, normalizeThread, replyCountLabel, validateReply, validateThread,
   type Post, type Reply, type Thread,
 } from './format.js';
 import { counter, field, formError, imagePicker, textArea, textInput } from './forms.js';
@@ -135,14 +135,14 @@ export function threadView(id: number): View {
     const tools = h('div', { className: 'post-tools' });
     const left = h('div', { className: 'tool-group' });
     const right = h('div', { className: 'tool-group' });
-    const isAdmin = currentUser()?.admin === true;
+    const isMod = canModerate();
     const closed = post.status === 'closed';
     if (post.can.edit) left.appendChild(button('Edit', { kind: 'secondary', onClick: () => editPost(post) }));
     if (post.can.status) {
       if (post.status === 'open') left.appendChild(button('Mark solved', { kind: 'secondary', icon: 'check', onClick: () => setStatus(post, 'solved') }));
-      if (isAdmin && post.status === 'solved') left.appendChild(button('Reopen', { kind: 'secondary', onClick: () => setStatus(post, 'open') }));
-      if (isAdmin && closed) left.appendChild(button('Reopen thread', { kind: 'secondary', onClick: () => setStatus(post, 'open') }));
-      if (isAdmin && !closed) left.appendChild(button('Close thread', { kind: 'secondary', onClick: () => confirmClose(post) }));
+      if (isMod && post.status === 'solved') left.appendChild(button('Reopen', { kind: 'secondary', onClick: () => setStatus(post, 'open') }));
+      if (isMod && closed) left.appendChild(button('Reopen thread', { kind: 'secondary', onClick: () => setStatus(post, 'open') }));
+      if (isMod && !closed) left.appendChild(button('Close thread', { kind: 'secondary', onClick: () => confirmClose(post) }));
     }
     if (post.can.pin) {
       right.appendChild(button(post.pinned ? 'Unpin' : 'Pin', {
@@ -161,7 +161,7 @@ export function threadView(id: number): View {
     if (tools.childNodes.length > 0) head.appendChild(tools);
     root.appendChild(head);
 
-    root.appendChild(h('h3', { className: 'replies-title', text: replies.length === 1 ? '1 reply' : replies.length + ' replies' }));
+    root.appendChild(h('h3', { className: 'replies-title', text: replyCountLabel(replies.length) }));
     const list = h('div', { className: 'reply-list' });
     for (const reply of replies) list.appendChild(replyCard(reply));
     root.appendChild(list);
@@ -220,11 +220,6 @@ export function threadView(id: number): View {
       box.appendChild(button('Log in to reply', { kind: 'primary', onClick: () => { needLogin(() => { void load(); }); } }));
       return box;
     }
-    if (post.status === 'closed') {
-      box.classList.add('is-closed');
-      box.appendChild(h('p', { className: 'dim', text: 'This thread is closed.' }));
-      return box;
-    }
     const body = textArea('', 'Write a reply...', 4);
     const pictures = imagePicker(LIM.replyImages, [], true);
     const error = formError();
@@ -244,7 +239,7 @@ export function threadView(id: number): View {
       if (problem) { error.show(problem); return; }
       busy = true;
       send.disabled = true;
-      hubForm('POST', '/api/forum/' + post.id + '/replies', { body: body.value }, pictures.files().map((file) => ({ field: 'images', file })))
+      hubForm('POST', '/api/forum/' + post.id + '/replies', { body: cleanText(body.value) }, pictures.files().map((file) => ({ field: 'images', file })))
         .then(() => { toast('Reply posted.', 'success'); return load(); }, (failure) => {
           busy = false;
           send.disabled = false;
@@ -282,7 +277,7 @@ export function threadView(id: number): View {
       if (problem) { error.show(problem); return; }
       busy = true;
       save.disabled = true;
-      hubForm('PUT', '/api/forum/' + post.id, { title: title.value, body: body.value, category: select.value, remove_images: pictures.removed() },
+      hubForm('PUT', '/api/forum/' + post.id, { title: cleanText(title.value), body: cleanText(body.value), category: select.value, remove_images: pictures.removed() },
         pictures.files().map((file) => ({ field: 'images', file })))
         .then(() => { close(); toast('Thread updated.', 'success'); return load(); }, (failure) => {
           busy = false;
@@ -314,7 +309,7 @@ export function threadView(id: number): View {
       if (problem) { error.show(problem); return; }
       busy = true;
       save.disabled = true;
-      hubForm('PUT', '/api/forum/replies/' + reply.id, { body: body.value, remove_images: pictures.removed() },
+      hubForm('PUT', '/api/forum/replies/' + reply.id, { body: cleanText(body.value), remove_images: pictures.removed() },
         pictures.files().map((file) => ({ field: 'images', file })))
         .then(() => { close(); toast('Reply updated.', 'success'); return load(); }, (failure) => {
           busy = false;

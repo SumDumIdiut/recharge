@@ -102,8 +102,7 @@ internal class MapGroupTrigger : MonoBehaviour
     private void OnTriggerStay2D(Collider2D collision)
     {
         if (Kind != "wind" || !collision.CompareTag("Player")) return;
-        var body = collision.attachedRigidbody;
-        if (body != null) body.linearVelocity += Wind * Time.deltaTime;
+        MoveImpulse.Push(collision.GetComponent<Movement>(), Wind * Time.deltaTime);
     }
 
     private void OnTriggerExit2D(Collider2D collision)
@@ -163,8 +162,8 @@ internal class MapGroupTrigger : MonoBehaviour
 
     private void Launch(Movement mv)
     {
-        var body = mv != null ? mv.GetComponent<Rigidbody2D>() : null;
-        if (body != null) body.linearVelocity = Velocity;
+        // Direct body.linearVelocity writes are clobbered by the controller; impart it the spring way.
+        MoveImpulse.Launch(mv, Velocity);
     }
 
     // Scale the player's own serialized stats while inside; the originals are restored on exit. Reflection keeps it

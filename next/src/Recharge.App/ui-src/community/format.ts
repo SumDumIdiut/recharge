@@ -60,6 +60,12 @@ export function validateReply(body: string): string | null {
   return null;
 }
 
+/** The replies heading, doubling as the empty state: "No replies yet", "1 reply", "12 replies". */
+export function replyCountLabel(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return 'No replies yet';
+  return count === 1 ? '1 reply' : count + ' replies';
+}
+
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const VIDEO_TYPES = ['video/mp4', 'video/webm'];
 
@@ -331,6 +337,7 @@ export interface Upload { id: string; kind: string; name: string; version: strin
 export interface Profile {
   author: Author;
   admin: boolean;
+  moderator: boolean;
   bannerColor: string | null;
   bannerUrl: string | null;
   accentColor: string | null;
@@ -359,6 +366,7 @@ export function normalizeProfile(json: unknown): Profile | null {
   return {
     author: normalizeAuthor(r),
     admin: r.admin === true,
+    moderator: r.moderator === true,
     bannerColor: validHex(r.banner_color),
     bannerUrl: hubImagePath(r.banner_url),
     accentColor: validHex(r.accent_color),

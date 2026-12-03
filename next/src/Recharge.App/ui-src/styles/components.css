@@ -90,6 +90,18 @@
   letter-spacing: 1px;
 }
 
+.panel-title.has-icon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel-title.has-icon svg {
+  flex: none;
+  color: var(--green);
+  opacity: 0.9;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -613,7 +625,7 @@ img.pixel, .skin-canvas { image-rendering: pixelated; image-rendering: crisp-edg
 .card-body { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; min-width: 0; }
 .card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 22px; line-height: 1.15; }
 .card-meta { min-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.author { font-size: 19px; }
+.author { font-size: 19px; color: #fff; }
 .card-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 
 .badge {
@@ -665,6 +677,7 @@ img.pixel, .skin-canvas { image-rendering: pixelated; image-rendering: crisp-edg
 .detail-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .detail-head .detail-title { margin: 0; }
 .detail-by { margin: 0 0 4px; }
+.detail-credits { margin: 0 0 6px; font-size: 15px; }
 .detail-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 0; }
 .detail-meta dt { color: var(--text-dim); }
 .detail-meta dd { margin: 0; overflow-wrap: anywhere; }

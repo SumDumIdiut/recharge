@@ -238,13 +238,14 @@ internal static class MapCloneConfig
 
     private static void BuildZipTrack(GameObject clone, List<Vector2> samples)
     {
-        Transform track = null;
+        Transform track = null, endNode = null;
         SpriteRenderer trackSr = null;
         foreach (var tr in clone.GetComponentsInChildren<Transform>(true))
         {
             if (tr.name == "ZipTrack") { track = tr; trackSr = tr.GetComponent<SpriteRenderer>(); }
             else if (tr.name == "ZipNode (1)")
             {
+                endNode = tr;
                 var last = samples[samples.Count - 1];
                 var prev = samples[samples.Count - 2];
                 var leg = last - prev;
@@ -273,6 +274,21 @@ internal static class MapCloneConfig
             piece.transform.localPosition = from + dir * (len / 2f + 2f);
             piece.transform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
         }
+        // The straight rotated track pieces meet raw at a turn; the mover's own pulley wheel (ZipNode) covers that join
+        // cleanly - but only the ends have one. Drop a copy on each SHARP interior corner (skip gentle curve bends).
+        if (endNode != null)
+            for (int s = 1; s < samples.Count - 1; s++)
+            {
+                var inLeg = samples[s] - samples[s - 1];
+                var outLeg = samples[s + 1] - samples[s];
+                if (inLeg.magnitude < 0.001f || outLeg.magnitude < 0.001f) continue;
+                if (Vector2.Dot(inLeg.normalized, outLeg.normalized) > 0.9f) continue; // < ~25deg: a bend, not a corner
+                var wheel = UnityEngine.Object.Instantiate(endNode.gameObject, endNode.parent);
+                wheel.name = "ZipCorner_" + s;
+                wheel.transform.localPosition = samples[s];
+                wheel.transform.localRotation = Quaternion.identity;
+                foreach (var col in wheel.GetComponentsInChildren<Collider2D>(true)) UnityEngine.Object.Destroy(col); // visual only
+            }
     }
 
     private static void BuildPlatform(PlatformMover mover, JArray rects)

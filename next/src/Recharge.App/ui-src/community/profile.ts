@@ -55,7 +55,11 @@ export function profileView(username: string, onChanged: () => void): View {
     if (isMe && social && social.profile) primeStyle(profile.author.username, { name: ext.name, avatar: ext.avatar, accent: ext.theme.accent });
     let actions: HTMLElement | null = null;
     if (isMe) actions = h('div', { className: 'profile-friend-actions' }, button('Edit profile', { kind: 'secondary', icon: 'sparkles', onClick: () => go('#/settings/profile') }));
-    else if (me) actions = friendActions(profile.author.username);
+    else if (me) {
+      actions = friendActions(profile.author.username);
+      // Admins can promote/demote moderators (admins are always moderators; the button is hidden on admin targets).
+      if (me.admin && !profile.admin) actions.appendChild(moderatorToggle(profile.author.username, profile.moderator, load));
+    }
     const page = renderProfile({
       hub: profile, ext, restricted: !!(social && social.restricted),
       friendCount: typeof social?.friendCount === 'number' ? social.friendCount : null,
@@ -65,6 +69,20 @@ export function profileView(username: string, onChanged: () => void): View {
   }
 
   return { element: root, ready: load(), dispose(): void { disposed = true; } };
+}
+
+/** Admin-only: grant or revoke the moderator role, then reload the profile so the badge and button update. */
+function moderatorToggle(username: string, isMod: boolean, reload: () => void): HTMLElement {
+  const btn = button(isMod ? 'Remove moderator' : 'Make moderator', {
+    kind: 'secondary', icon: 'shield',
+    onClick: () => {
+      btn.setAttribute('disabled', 'true');
+      hubJson('PUT', '/api/users/' + encodeURIComponent(username) + '/moderator', { moderator: !isMod })
+        .then(() => { toast(isMod ? username + ' is no longer a moderator' : username + ' is now a moderator', 'success'); reload(); },
+          (e) => { btn.removeAttribute('disabled'); toast(describeError(e), 'error'); });
+    },
+  });
+  return btn;
 }
 
 type FriendLists = { friends?: Array<{ username: string }>; incoming?: Array<{ username: string }>; outgoing?: Array<{ username: string }>; blocked?: Array<{ username: string }> };

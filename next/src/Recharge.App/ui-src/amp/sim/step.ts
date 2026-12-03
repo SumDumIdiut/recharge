@@ -11,6 +11,34 @@ export interface Box { x: number; y: number; w: number; h: number }
 /** A platform that moves on a timetable (a mover). `boxAt(clock)` is where its tiles are `clock` frames into its trip (one box per tile); `cycle` is one whole trip. */
 export interface Platform { boxAt(clock: number): Box[]; auto: boolean; cycle: number; /** What the content type draws it from. */ look?: unknown }
 
+/**
+ * A trigger / node zone's effect on the player, pre-converted to the sim's units (velocities already /60).
+ * `enter*` fire once as the player crosses in; `inside*` apply every frame the player is within.
+ */
+export interface SimZone {
+  box: Box;
+  /** launch / setVelocity: the velocity to set on entering. */
+  enterVel?: [number, number];
+  /** teleport: the absolute level-unit point to jump to on entering. */
+  enterTeleport?: [number, number];
+  /** refill: top the air jumps / dashes back up on entering. */
+  enterRefill?: boolean;
+  /** wind: a push added every frame inside. */
+  insideWind?: [number, number];
+  /** boost / scaleStats: multipliers applied to the physics while inside. */
+  insideScale?: { speed: number; jump: number; gravity: number; dash: number };
+  /** kill: death while inside. */
+  insideKill?: boolean;
+  /** abilities / setAbilities: set air-jump / air-dash counts and unlock abilities on entering. */
+  enterAbilities?: { setJumps?: boolean; airJumps?: number; setDashes?: boolean; airDashes?: number; giveDash?: boolean; giveDoubleJump?: boolean; giveWallJump?: boolean };
+  /** slowmo: a time-scale (<1 slows, >1 speeds) applied to the player's motion while inside. */
+  insideSlow?: number;
+  /** zoom: the camera-distance factor while inside (1 = normal, 2 = see twice as far). */
+  insideZoom?: number;
+  /** message: text to show for `seconds` on entering. */
+  enterMessage?: { text: string; seconds: number };
+}
+
 export interface World {
   /** Moving platforms: solid, and they carry a player standing on them. */
   platforms?: Platform[];
@@ -20,6 +48,8 @@ export interface World {
   end: Box | null;
   /** Falling below this is death. */
   deathY?: number;
+  /** Trigger / node zones that act on the player (launch, boost, wind, kill, teleport, refill). */
+  zones?: SimZone[];
 }
 
 export interface SimState {
@@ -37,12 +67,20 @@ export interface SimState {
   f: number;
   /** Where each moving platform is in its trip, in frames (an on-touch one rests at 0 until touched). */
   mt: number[];
+  /** Which zones the player was inside last frame, so a crossing-in fires an enter effect once (indexed by world.zones). */
+  zin?: boolean[];
+  /** Ability overrides set by a Set-abilities zone (undefined = use the map rules in P). */
+  maxAirJumps?: number; maxAirDashes?: number; dashOn?: boolean; wallOn?: boolean;
+  /** The camera-distance factor the player is currently under (1 = normal), for the playtest camera. */
+  zoom?: number;
+  /** An on-screen message and the frame it clears at (for the playtest HUD). */
+  msg?: string; msgUntil?: number;
 }
 
 export function startState(x: number, y: number, P: Physics = BASE_PHYSICS): SimState {
   return {
     x, y, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuffer: 0, jumpHeld: false,
-    airDashes: P.airDashes, airJumps: P.airJumps, dashFrames: 0, dashCooldown: 0, wallLock: 0, wall: 0, facing: 1, dead: false, won: false, f: 0, mt: [],
+    airDashes: P.airDashes, airJumps: P.airJumps, dashFrames: 0, dashCooldown: 0, wallLock: 0, wall: 0, facing: 1, dead: false, won: false, f: 0, mt: [], zin: [],
   };
 }
 
@@ -65,6 +103,31 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   const n: SimState = { ...s, f: s.f + 1 };
   if (s.dead || s.won) return n;
 
+  // zones the player is inside at the start of the frame: a boost scales this frame's physics; wind / kill / enter
+  // effects are applied after the move. Enter effects fire the frame the player first overlaps a zone.
+  const P0 = P;
+  const zones = world.zones ?? [];
+  const startBox = playerBox(s, P0);
+  const inside = zones.map((z) => overlaps(startBox, z.box));
+  let slow = 1, zoom = 1;
+  if (zones.length) {
+    let sp = 1, jp = 1, gv = 1, dsh = 1;
+    for (let i = 0; i < zones.length; i++) {
+      if (!inside[i]) continue;
+      const z = zones[i];
+      if (z.insideScale) { const f = z.insideScale; sp *= f.speed; jp *= f.jump; gv *= f.gravity; dsh *= f.dash; }
+      if (z.insideSlow !== undefined) slow *= z.insideSlow;
+      if (z.insideZoom !== undefined) zoom = Math.max(zoom, z.insideZoom);
+    }
+    if (sp !== 1 || jp !== 1 || gv !== 1 || dsh !== 1) {
+      P = { ...P, runMax: P.runMax * sp, runAccel: P.runAccel * sp, airAccel: P.airAccel * sp, friction: P.friction * sp, jumpVel: P.jumpVel * jp, airJumpVel: P.airJumpVel * jp, gravity: P.gravity * gv, dashSpeed: P.dashSpeed * dsh };
+    }
+  }
+  n.zoom = zoom;
+  // effective abilities: a Set-abilities zone can override the map's counts and unlocks
+  const maxAirJumps = s.maxAirJumps ?? P.airJumps, maxAirDashes = s.maxAirDashes ?? P.airDashes;
+  const dashUnlocked = s.dashOn ?? P.dashUnlocked, wallJumpUnlocked = s.wallOn ?? P.wallJumpUnlocked;
+
   const left = !!(input & BUTTON.LEFT), right = !!(input & BUTTON.RIGHT), up = !!(input & BUTTON.UP), down = !!(input & BUTTON.DOWN);
   const jump = !!(input & BUTTON.JUMP), dash = !!(input & BUTTON.DASH);
   const jumpPressed = jump && !s.jumpHeld;
@@ -81,7 +144,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
 
   // dash: a timed burst; the ground dash needs the ability, an air dash needs a charge
   if (n.dashCooldown > 0) n.dashCooldown--;
-  const startedDash = dash && P.dashUnlocked && s.dashCooldown === 0 && s.dashFrames === 0 && (s.onGround || s.airDashes > 0);
+  const startedDash = dash && dashUnlocked && s.dashCooldown === 0 && s.dashFrames === 0 && (s.onGround || s.airDashes > 0);
   if (startedDash) {
     n.dashCooldown = P.dashFrames + P.dashCooldown;
     if (!s.onGround) n.airDashes = s.airDashes - 1;
@@ -118,11 +181,11 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
       else if (atApex) g *= 1 - P.apexAntiGrav;
     }
     n.vy = Math.max(-P.fallMax, s.vy - g);
-    if (P.wallJumpUnlocked && !s.onGround && s.wall !== 0 && s.vy < 0 && ((s.wall < 0 && left) || (s.wall > 0 && right))) n.vy = Math.max(n.vy, -P.wallSlide);
+    if (wallJumpUnlocked && !s.onGround && s.wall !== 0 && s.vy < 0 && ((s.wall < 0 && left) || (s.wall > 0 && right))) n.vy = Math.max(n.vy, -P.wallSlide);
 
     if (n.jumpBuffer > 0) {
       if (s.onGround || s.coyote > 0) { n.vy = P.jumpVel; n.jumpBuffer = 0; n.coyote = 0; n.onGround = false; }
-      else if (P.wallJumpUnlocked && s.wall !== 0) {
+      else if (wallJumpUnlocked && s.wall !== 0) {
         // the game kicks off the wall at full run speed, with a modest upward boost and an input lock
         n.vy = P.wallJumpY; n.vx = -s.wall * P.wallJumpX; n.facing = (-s.wall) as -1 | 1; n.jumpBuffer = 0; n.wallLock = P.wallLockFrames;
       }
@@ -133,7 +196,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   }
 
   // refill on the ground
-  if (s.onGround) { n.airJumps = P.airJumps; n.airDashes = P.airDashes; }
+  if (s.onGround) { n.airJumps = maxAirJumps; n.airDashes = maxAirDashes; }
 
   // moving platforms: advance their clocks, then carry a player who stands on one
   const plats = world.platforms ?? [];
@@ -170,25 +233,27 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     return null;
   };
 
-  // move one axis at a time; on a hit, rest flush against the cell edge (falling short of it would leave a gap that grows with speed)
-  let nx = bx + n.vx;
+  // move one axis at a time; on a hit, rest flush against the cell edge (falling short of it would leave a gap that grows with speed).
+  // a slow-mo zone scales this frame's travel (not the stored velocity, so leaving the zone resumes full speed).
+  const mvx = n.vx * slow, mvy = n.vy * slow;
+  let nx = bx + mvx;
   if (world.solidHits(nx - hw, by, P.width, H)) {
-    const cand = n.vx > 0 ? Math.floor((nx + hw) / CELL) * CELL - hw : (Math.floor((nx - hw) / CELL) + 1) * CELL + hw;
-    nx = !world.solidHits(cand - hw, by, P.width, H) && Math.abs(cand - bx) <= Math.abs(n.vx) ? cand : bx;
+    const cand = mvx > 0 ? Math.floor((nx + hw) / CELL) * CELL - hw : (Math.floor((nx - hw) / CELL) + 1) * CELL + hw;
+    nx = !world.solidHits(cand - hw, by, P.width, H) && Math.abs(cand - bx) <= Math.abs(mvx) ? cand : bx;
     n.vx = 0;
   }
   const side = platHit(nx - hw, by, P.width, H);
   if (side) {
-    const toLeft = n.vx > 0 || (n.vx === 0 && nx < side.x + side.w / 2);
+    const toLeft = mvx > 0 || (mvx === 0 && nx < side.x + side.w / 2);
     nx = toLeft ? side.x - hw : side.x + side.w + hw;
     if (n.vx !== 0 && (n.vx > 0) === toLeft) n.vx = 0;
   }
-  let ny = by + n.vy;
+  let ny = by + mvy;
   let onGround = false;
   if (world.solidHits(nx - hw, ny, P.width, H)) {
-    const cand = n.vy <= 0 ? (Math.floor(ny / CELL) + 1) * CELL : Math.floor((ny + H) / CELL) * CELL - H;
-    if (n.vy <= 0) onGround = true;
-    ny = !world.solidHits(nx - hw, cand, P.width, H) && Math.abs(cand - by) <= Math.abs(n.vy) ? cand : by;
+    const cand = mvy <= 0 ? (Math.floor(ny / CELL) + 1) * CELL : Math.floor((ny + H) / CELL) * CELL - H;
+    if (mvy <= 0) onGround = true;
+    ny = !world.solidHits(nx - hw, cand, P.width, H) && Math.abs(cand - by) <= Math.abs(mvy) ? cand : by;
     n.vy = 0;
   }
   const hit = platHit(nx - hw, ny, P.width, H);
@@ -205,5 +270,31 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   if (world.hazards.some((h) => overlaps(box, h))) n.dead = true;
   if (world.end && overlaps(box, world.end)) n.won = true;
   if (world.deathY !== undefined && n.y < world.deathY) n.dead = true;
+
+  // zone effects: kill / wind every frame inside; launch / teleport / refill once as the player crosses in
+  if (zones.length) {
+    let windX = 0, windY = 0;
+    for (let i = 0; i < zones.length; i++) {
+      if (!inside[i]) continue;
+      const z = zones[i], entered = !(s.zin?.[i]);
+      if (z.insideKill) n.dead = true;
+      if (z.insideWind) { windX += z.insideWind[0]; windY += z.insideWind[1]; }
+      if (entered && z.enterVel) { n.vx = z.enterVel[0]; n.vy = z.enterVel[1]; }
+      if (entered && z.enterTeleport) { n.x = z.enterTeleport[0]; n.y = z.enterTeleport[1]; n.vx = 0; n.vy = 0; }
+      if (entered && z.enterRefill) { n.airJumps = maxAirJumps; n.airDashes = maxAirDashes; }
+      if (entered && z.enterAbilities) {
+        const a = z.enterAbilities;
+        if (a.setJumps) { n.maxAirJumps = a.airJumps ?? 0; n.airJumps = a.airJumps ?? 0; }
+        if (a.setDashes) { n.maxAirDashes = a.airDashes ?? 0; n.airDashes = a.airDashes ?? 0; }
+        if (a.giveDash) n.dashOn = true;
+        if (a.giveWallJump) n.wallOn = true;
+        if (a.giveDoubleJump) { n.maxAirJumps = Math.max(n.maxAirJumps ?? maxAirJumps, 1); n.airJumps = Math.max(n.airJumps, 1); }
+      }
+      if (entered && z.enterMessage) { n.msg = z.enterMessage.text; n.msgUntil = n.f + Math.round(z.enterMessage.seconds * 60); }
+    }
+    if (windX || windY) { n.vx += windX; n.vy += windY; }
+  }
+  if (n.msgUntil !== undefined && n.f >= n.msgUntil) { n.msg = undefined; n.msgUntil = undefined; }
+  n.zin = inside;
   return n;
 }

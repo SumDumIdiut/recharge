@@ -70,7 +70,7 @@ internal static class NodeBehaviors
     {
         switch (id)
         {
-            case "setVelocity": { var body = mv != null ? mv.GetComponent<Rigidbody2D>() : null; if (body != null) body.linearVelocity = new Vector2(F(p, "vx"), F(p, "vy")); break; }
+            case "setVelocity": MoveImpulse.Launch(mv, new Vector2(F(p, "vx"), F(p, "vy"))); break;
             case "setAbilities": SetAbilities(mv, p); break;
             case "refill": if (mv != null) { MoveStat.SetInt(mv, "airJumpsLeft", MoveStat.GetInt(mv, "maxAirJumps", 0)); MoveStat.SetInt(mv, "airDashesLeft", MoveStat.GetInt(mv, "maxAirDashes", 0)); } break;
             case "moveGroup": if (rt != null) rt.StartCoroutine(Slide(MapGroups.Members(world, Sv(p, "group")), new Vector2(F(p, "dx"), F(p, "dy")), F(p, "time"))); break;
@@ -116,7 +116,7 @@ internal static class NodeBehaviors
     // ---- per-frame while inside ----
     public static void Stay(string id, Movement mv, IDictionary<string, object> p)
     {
-        if (id == "wind") { var body = mv != null ? mv.GetComponent<Rigidbody2D>() : null; if (body != null) body.linearVelocity += new Vector2(F(p, "vx"), F(p, "vy")) * Time.deltaTime; }
+        if (id == "wind") MoveImpulse.Push(mv, new Vector2(F(p, "vx"), F(p, "vy")) * Time.deltaTime);
     }
 
     private static void SetAbilities(Movement mv, IDictionary<string, object> p)

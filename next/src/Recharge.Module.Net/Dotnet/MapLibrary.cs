@@ -21,6 +21,9 @@ public static class MpMapLibrary
 		public string LocalId;
 		public string HubId;
 		public string Name;
+		// True for a local map that isn't published to the hub: it has no HubId yet, so hosting it uploads it
+		// privately first (the app does the upload over the link) and uses the returned id.
+		public bool LocalOnly;
 	}
 
 	public static List<(string Id, string Name)> GetLocalMaps()
@@ -82,14 +85,16 @@ public static class MpMapLibrary
 
 		foreach (var local in GetLocalMaps())
 		{
+			string matchedHubId = null;
 			foreach (var hub in hubMaps)
 			{
-				if (hub.Name == local.Name)
-				{
-					result.Add(new HostableMap { LocalId = local.Id, HubId = hub.Id, Name = local.Name });
-					break;
-				}
+				if (hub.Name == local.Name) { matchedHubId = hub.Id; break; }
 			}
+			if (matchedHubId != null)
+				result.Add(new HostableMap { LocalId = local.Id, HubId = matchedHubId, Name = local.Name });
+			else
+				// Not on the hub: still hostable - it gets uploaded privately when the round starts.
+				result.Add(new HostableMap { LocalId = local.Id, HubId = "", Name = local.Name, LocalOnly = true });
 		}
 		return result;
 	}

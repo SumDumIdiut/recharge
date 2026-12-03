@@ -7,14 +7,30 @@ import { h } from '../../dom.js';
 import { modal } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
 import { BEHAVIORS, behaviorDef, type ParamSpec } from './behaviors.js';
-import { parseManifest, PLACEMENTS, type OptionType } from './manifest.js';
+import { NODE_EVENTS, parseManifest, PLACEMENTS, type NodeEvent, type NodeManifest, type OptionType } from './manifest.js';
 import { addCustomNode, nodeById } from './registry.js';
 
 interface OptionRow { key: string; label: string; type: OptionType; def: string }
 interface ParamBind { bind: string; literal: string } // bind: '' = literal, else an option key
-interface BehaviorRow { id: string; params: Record<string, ParamBind> }
+interface BehaviorRow { id: string; event: NodeEvent; params: Record<string, ParamBind> }
 
 const OPTION_TYPES: OptionType[] = ['number', 'bool', 'text'];
+const EVENT_LABELS: Record<NodeEvent, string> = { onLoad: 'on load', enter: 'on enter', stay: 'while inside', exit: 'on exit' };
+
+/** Rebuild the editable form rows from a saved manifest, so an existing custom node can be re-opened and changed. */
+function rowsOf(m: NodeManifest): { options: OptionRow[]; behaviors: BehaviorRow[] } {
+  const options: OptionRow[] = m.options.map((o) => ({
+    key: o.key, label: o.label,
+    type: (OPTION_TYPES as string[]).includes(o.type) ? o.type : 'text',
+    def: String(o.default ?? ''),
+  }));
+  const behaviors: BehaviorRow[] = m.build.behaviors.map((b) => ({
+    id: b.behavior, event: b.event,
+    params: Object.fromEntries(Object.entries(b.params).map(([k, v]) =>
+      [k, v && typeof v === 'object' && 'option' in v ? { bind: v.option, literal: '' } : { bind: '', literal: String(v) }])),
+  }));
+  return { options, behaviors };
+}
 
 function slug(name: string): string {
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'node';
@@ -33,18 +49,22 @@ function select(value: string, choices: Array<{ value: string; label: string }>)
   return s;
 }
 
-/** Open the node creator. `onCreated` is called after a node is made (so the picker can rebuild). */
-export function openNodeCreator(onCreated: () => void): void {
-  const options: OptionRow[] = [];
-  const behaviors: BehaviorRow[] = [];
+/**
+ * Open the node creator. `onCreated` is called after a node is saved (so the picker can rebuild).
+ * Pass `editing` to change an existing custom node: the form is prefilled and the node keeps its id (overwrites).
+ */
+export function openNodeCreator(onCreated: () => void, editing?: NodeManifest): void {
+  const seed = editing ? rowsOf(editing) : { options: [], behaviors: [] };
+  const options: OptionRow[] = seed.options;
+  const behaviors: BehaviorRow[] = seed.behaviors;
 
   const form = h('div', { className: 'node-creator' });
 
   // identity
-  const name = input('', { placeholder: 'My launch pad' });
-  const icon = input('◆', { maxlength: '2' });
-  const place = select('cell', PLACEMENTS.map((p) => ({ value: p, label: p })));
-  const color = h('input', { className: 'node-color', attrs: { type: 'color', value: '#5fd4a0' } }) as HTMLInputElement;
+  const name = input(editing?.label ?? '', { placeholder: 'My launch pad' });
+  const icon = input(editing?.icon ?? '◆', { maxlength: '2' });
+  const place = select(editing?.place ?? 'cell', PLACEMENTS.map((p) => ({ value: p, label: p })));
+  const color = h('input', { className: 'node-color', attrs: { type: 'color', value: editing?.appearance.find((a) => a.color)?.color ?? '#5fd4a0' } }) as HTMLInputElement;
   form.append(
     field('Name', name),
     field('Icon', icon),
@@ -80,15 +100,17 @@ export function openNodeCreator(onCreated: () => void): void {
       const def = behaviorDef(b.id)!;
       const pick = select(b.id, BEHAVIORS.map((d) => ({ value: d.id, label: d.label })));
       pick.addEventListener('change', () => { b.id = pick.value; b.params = {}; renderBehaviors(); });
+      const when = select(b.event, NODE_EVENTS.map((e) => ({ value: e, label: EVENT_LABELS[e] })));
+      when.addEventListener('change', () => { b.event = when.value as NodeEvent; });
       const del = h('button', { className: 'node-del', attrs: { type: 'button', title: 'Remove' }, text: '×' });
       del.addEventListener('click', () => { behaviors.splice(i, 1); renderBehaviors(); });
       const rows = h('div', { className: 'node-params' });
       for (const spec of def.params) rows.appendChild(paramRow(b, spec, options));
-      behBox.appendChild(h('div', { className: 'node-behavior' }, h('div', { className: 'node-row' }, pick, del), rows));
+      behBox.appendChild(h('div', { className: 'node-behavior' }, h('div', { className: 'node-row' }, pick, when, del), rows));
     });
   };
   const addBeh = h('button', { className: 'node-add', attrs: { type: 'button' }, text: '+ Behaviour' });
-  addBeh.addEventListener('click', () => { behaviors.push({ id: BEHAVIORS[0].id, params: {} }); renderBehaviors(); });
+  addBeh.addEventListener('click', () => { behaviors.push({ id: BEHAVIORS[0].id, event: 'enter', params: {} }); renderBehaviors(); });
   form.append(section('Behaviours (what it does)', behBox, addBeh));
 
   const errors = h('div', { className: 'node-errors', hidden: true });
@@ -100,19 +122,19 @@ export function openNodeCreator(onCreated: () => void): void {
   const tryCreate = (): boolean => {
     const nm = name.value.trim();
     if (!nm) { showErrors(errors, ['Give the node a name.']); return false; }
-    const raw = buildManifest(nm, icon.value, place.value, color.value, options, behaviors);
+    const raw = buildManifest(editing ? editing.id : slug(nm), nm, icon.value, place.value, color.value, options, behaviors);
     const { manifest, errors: errs } = parseManifest(raw);
     if (!manifest || errs.length) { showErrors(errors, errs.length ? errs : ['Could not build the node.']); return false; }
     addCustomNode(manifest);
-    toast('Created node "' + manifest.label + '"', 'success');
+    toast((editing ? 'Saved node "' : 'Created node "') + manifest.label + '"', 'success');
     onCreated();
     return true;
   };
 
   modal({
-    title: 'New node',
+    title: editing ? 'Edit node' : 'New node',
     body: form,
-    actions: [{ label: 'Create', kind: 'primary', onClick: tryCreate }, { label: 'Cancel' }],
+    actions: [{ label: editing ? 'Save' : 'Create', kind: 'primary', onClick: tryCreate }, { label: 'Cancel' }],
   });
 }
 
@@ -127,16 +149,16 @@ function paramRow(b: BehaviorRow, spec: ParamSpec, options: OptionRow[]): HTMLEl
   return h('div', { className: 'node-row' }, h('span', { className: 'node-param-key', text: spec.key }), where, lit);
 }
 
-function buildManifest(name: string, icon: string, place: string, color: string, options: OptionRow[], behaviors: BehaviorRow[]): unknown {
+function buildManifest(id: string, name: string, icon: string, place: string, color: string, options: OptionRow[], behaviors: BehaviorRow[]): unknown {
   const opts = options.filter((o) => o.key).map((o) => ({ key: o.key, label: o.label || o.key, type: o.type, default: coerce(o.type, o.def) }));
   const zone = place === 'zone';
   return {
-    id: slug(name), label: name, category: 'Custom', icon: icon || '◆', place,
+    id, label: name, category: 'Custom', icon: icon || '◆', place,
     options: opts,
     appearance: [zone ? { zone: true, glyph: icon, color } : { glyph: icon, color }],
     build: {
       collider: { shape: 'box', trigger: true },
-      behaviors: behaviors.map((b) => ({ behavior: b.id, event: 'enter', params: paramsOf(b) })),
+      behaviors: behaviors.map((b) => ({ behavior: b.id, event: b.event, params: paramsOf(b) })),
     },
   };
 }

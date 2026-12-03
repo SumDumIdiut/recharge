@@ -35,6 +35,8 @@ export interface Item {
   name: string;
   author: string;
   color: string | null;
+  /** Maps only: a display-only extra-authors credit line, or null. */
+  credits: string | null;
   version: string;
   description: string;
   gallery: string[];
@@ -115,6 +117,7 @@ export function rowToItem(kind: Kind, row: unknown): Item | null {
     name: str(r.name) || id,
     author,
     color: validNameColor(r.uploader_name_color),
+    credits: typeof r.credits === 'string' && r.credits.trim() ? r.credits.trim() : null,
     version: str(r.version),
     description: str(r.description),
     gallery,
@@ -291,6 +294,7 @@ function localItem(kind: Kind, id: string, name: string, version: string, ref: I
     name,
     author: '',
     color: null,
+    credits: null,
     version,
     description: '',
     gallery: [],

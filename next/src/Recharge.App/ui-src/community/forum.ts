@@ -12,7 +12,7 @@ import { relativeTime } from '../create/format.js';
 import { currentUser } from '../account/session.js';
 import { openAuthModal } from '../account/index.js';
 import { hubForm, hubImage, hubJson } from './api.js';
-import { CATEGORIES, LIM, STATUSES, labelOf, normalizeThread, normalizeThreadPage, threadRoute, validateThread, type ThreadRow } from './format.js';
+import { CATEGORIES, LIM, STATUSES, cleanText, labelOf, normalizeThread, normalizeThreadPage, threadRoute, validateThread, type ThreadRow } from './format.js';
 import { counter, field, formError, imagePicker, textArea, textInput } from './forms.js';
 import { personChip } from './people.js';
 
@@ -191,7 +191,7 @@ export function openNewThread(): void {
     busy = true;
     post.disabled = true;
     error.show(null);
-    hubForm<{ post?: unknown }>('POST', '/api/forum', { title: title.value, body: body.value, category: select.value }, pictures.files().map((file) => ({ field: 'images', file })))
+    hubForm<{ post?: unknown }>('POST', '/api/forum', { title: cleanText(title.value), body: cleanText(body.value), category: select.value }, pictures.files().map((file) => ({ field: 'images', file })))
       .then((reply) => {
         const created = normalizeThread({ post: reply.post, replies: [] });
         (overlay.querySelector('.modal-head .icon-btn') as HTMLElement | null)?.click();

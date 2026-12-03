@@ -22,6 +22,8 @@ public sealed class LinkServer : IDisposable
     private readonly ConcurrentDictionary<string, TaskCompletionSource<IntentAck>> _pending =
         new ConcurrentDictionary<string, TaskCompletionSource<IntentAck>>();
     private readonly Dictionary<string, JsonNode> _state = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+    private readonly Dictionary<string, Func<JsonNode, Task<JsonNode>>> _requestHandlers =
+        new Dictionary<string, Func<JsonNode, Task<JsonNode>>>(StringComparer.Ordinal);
     private TcpListener? _listener;
     private Task _acceptTask = Task.CompletedTask;
     private LinkChannel? _channel;
@@ -55,6 +57,13 @@ public sealed class LinkServer : IDisposable
     public event Action? Connected;
     public event Action? Disconnected;
     public event Action<StateChange>? StateChanged;
+
+    /// <summary>Registers the handler for a game→app request of this kind. Its returned node becomes the request's result;
+    /// a thrown exception becomes a failed response carrying the exception message. Replaces any earlier handler for the kind.</summary>
+    public void OnRequest(string kind, Func<JsonNode, Task<JsonNode>> handler)
+    {
+        lock (_gate) _requestHandlers[kind] = handler;
+    }
 
     public static string NewToken()
     {
@@ -185,8 +194,45 @@ public sealed class LinkServer : IDisposable
                     tcs.TrySetResult(new IntentAck(id, ok, Frames.Str(msg, "error")));
                 }
                 break;
+            case "request":
+                // Run off the read loop: a request handler (e.g. a map upload) can take seconds, and the loop must keep
+                // answering pings and other frames meanwhile.
+                _ = HandleRequest(msg);
+                break;
         }
         return Task.CompletedTask;
+    }
+
+    private async Task HandleRequest(JsonObject msg)
+    {
+        var id = Frames.Str(msg, "id");
+        if (id == null) return;
+        Func<JsonNode, Task<JsonNode>>? handler;
+        lock (_gate) _requestHandlers.TryGetValue(Frames.Str(msg, "kind") ?? "", out handler);
+        var response = Frames.Msg("response");
+        response["id"] = new JsonString(id);
+        if (handler == null)
+        {
+            response["ok"] = JsonBool.False;
+            response["error"] = new JsonString("unknown request");
+        }
+        else
+        {
+            try
+            {
+                JsonNode result = await handler(msg.TryGetValue("args", out var a) ? a : JsonNull.Instance).ConfigureAwait(false);
+                response["ok"] = JsonBool.True;
+                response["result"] = result ?? JsonNull.Instance;
+            }
+            catch (Exception e)
+            {
+                response["ok"] = JsonBool.False;
+                response["error"] = new JsonString(e.Message);
+            }
+        }
+        LinkChannel? ch;
+        lock (_gate) ch = _channel;
+        if (ch != null) { try { await ch.SendAsync(response).ConfigureAwait(false); } catch (Exception) { } }
     }
 
     private void OnChannelClosed(TcpClient tcp)

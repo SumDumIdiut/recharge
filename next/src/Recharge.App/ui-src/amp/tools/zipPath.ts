@@ -36,14 +36,15 @@ function down(api: ToolApi, p: { cell: Cell }): void {
   // route from its anchor - the drag traces the whole ride, so a drag back through it reshapes instead of doubling
   const tile = tileMoverAt(api.map, dl, g.x, g.y);
   if (tile) {
-    api.edit(dl, tile.key, { ...tile.mover, path: [[0, 0]], smooth: tile.mover.smooth ?? true });
+    api.edit(dl, tile.key, { ...tile.mover, path: [[0, 0]], smooth: tile.mover.smooth ?? false });
     cur = { dl, key: tile.key, fresh: false };
     api.redraw();
     return;
   }
-  // nothing under the press: a fresh mover from the draft, its route growing with the drag
+  // nothing under the press: a fresh mover from the draft, its route growing with the drag.
+  // Default to straight corners (the common case - a rectangular / L-shaped track); the Curve option opts into a smooth curve.
   const base = (api.state.draft && typeof api.state.draft === 'object' ? api.state.draft : {}) as Partial<Mover>;
-  api.edit(dl, cellKey(g.x, g.y), { ...base, dx: 0, dy: 0, path: [[0, 0]], smooth: true });
+  api.edit(dl, cellKey(g.x, g.y), { ...base, dx: 0, dy: 0, path: [[0, 0]], smooth: false });
   cur = { dl, key: cellKey(g.x, g.y), fresh: true };
   api.redraw();
 }

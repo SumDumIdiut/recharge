@@ -110,6 +110,26 @@ namespace Recharge.App.Game
         }
 
         /// <summary>
+        /// Zips the named local map folder and uploads it to the hub as a private (unlisted) map, returning { id }. The
+        /// game calls this over the link when hosting a map that was never published, so multiplayer peers can download
+        /// it by that id. The folder name is validated to a plain child of the game's maps directory.
+        /// </summary>
+        private async Task<JsonNode> ShareMapPrivatelyAsync(JsonNode args)
+        {
+            var o = args as JsonObject ?? throw new InvalidOperationException("bad request");
+            string folder = (o.TryGetValue("folder", out var f) && f is JsonString fs) ? fs.Value : "";
+            string name = (o.TryGetValue("name", out var n) && n is JsonString ns) ? ns.Value : "";
+            string author = (o.TryGetValue("author", out var a) && a is JsonString aus) ? aus.Value : "";
+            if (folder.Length == 0) throw new InvalidOperationException("no map folder given");
+            string game = _findGame() ?? throw new InvalidOperationException("IGTAP wasn't found");
+            string path = Recharge.App.Create.CreateService.Child(Recharge.App.Create.CreateService.MapsDir(game), folder);
+            string id = await Recharge.App.Account.MapShare.UploadPrivateAsync(path, name, author).ConfigureAwait(false);
+            var res = new JsonObject();
+            res["id"] = new JsonString(id);
+            return res;
+        }
+
+        /// <summary>
         /// game.launch: when the game is already connected only the intent is sent; otherwise the build is switched when asked (modded or
         /// vanilla), the game is started, and the intent is sent as soon as it connects. Returns {launched, intent?, build?}.
         /// </summary>
@@ -125,6 +145,9 @@ namespace Recharge.App.Game
                     _server = new LinkServer(_options);
                     _server.Start();
                     _server.Connected += OnConnected;
+                    // The game asks the app to share a local map privately (for multiplayer): the app holds the hub
+                    // login, so the game sends only the folder name and the app zips + uploads it from disk.
+                    _server.OnRequest("map.sharePrivate", ShareMapPrivatelyAsync);
                 }
                 server = _server;
                 alreadyRunning = server.IsConnected;

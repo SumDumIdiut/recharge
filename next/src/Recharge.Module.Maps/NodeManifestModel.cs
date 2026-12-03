@@ -25,6 +25,7 @@ internal sealed class NodeManifestModel
     public readonly Dictionary<string, JToken> OptionDefaults = new Dictionary<string, JToken>();
     public readonly List<NodeBehaviorRef> Behaviors = new List<NodeBehaviorRef>();
     public bool HasKill;
+    public string Color;   // hex (no #) from the manifest's appearance, for the in-game zone panel
 
     private static readonly HashSet<string> Places = new HashSet<string> { "cell", "zone", "point", "path" };
     private static readonly HashSet<string> Events = new HashSet<string> { "onLoad", "enter", "stay", "exit" };
@@ -38,6 +39,12 @@ internal sealed class NodeManifestModel
         var m = new NodeManifestModel { Id = id };
         var place = raw["place"]?.Value<string>();
         if (place != null && Places.Contains(place)) m.Place = place;
+
+        // Appearance colour (first entry that names one), so an in-game node zone reads its editor colour.
+        if (raw["appearance"] is JArray appear)
+            foreach (var a in appear)
+                if (a is JObject ao && ao["color"]?.Value<string>() is string hex && hex.Length > 0)
+                { m.Color = hex.TrimStart('#'); break; }
 
         if (raw["options"] is JArray opts)
             foreach (var o in opts)

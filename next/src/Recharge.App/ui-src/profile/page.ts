@@ -241,6 +241,7 @@ export function renderProfile(d: ProfileData, o: PageOptions): HTMLElement {
   styleName(name, ext.name, { compact: false, legacy: { color: legacy.color, background: legacy.background } });
   nameRow.appendChild(name);
   if (d.hub.admin) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Admin' }));
+  else if (d.hub.moderator) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Moderator' }));
   who.appendChild(nameRow);
   const sub: string[] = [];
   if (ext.content.pronouns) sub.push(ext.content.pronouns);

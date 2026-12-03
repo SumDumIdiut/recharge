@@ -214,6 +214,7 @@ internal class HostPanelController : MonoBehaviour
 		_mode = _mode switch
 		{
 			Mode.Normal => Mode.Coop,
+			Mode.Coop => Mode.HideAndSeek,
 			_ => Mode.Normal,
 		};
 		_selectedSaveName = null;
@@ -463,7 +464,7 @@ internal class HostPanelController : MonoBehaviour
 		if (_modeButton != null)
 		{
 			_modeButton.interactable = canConfigure;
-			var modeLabel = _mode == Mode.Coop ? "Co-op" : "Normal";
+			var modeLabel = _mode == Mode.Coop ? "Co-op" : _mode == Mode.HideAndSeek ? "Hide & Seek" : "Normal";
 			SetButtonText(_modeButton.gameObject, "Mode:\n" + modeLabel);
 		}
 		if (_mapButton != null)
@@ -560,9 +561,15 @@ internal class HostPanelController : MonoBehaviour
 			: new Color(1f, 1f, 1f, 0.8f));
 	}
 
-	private enum Mode { Normal, Coop }
+	private enum Mode { Normal, Coop, HideAndSeek }
 	private readonly CoopManager _coop = new CoopManager();
+	private readonly HideSeekManager _hideSeek = new HideSeekManager();
 	private readonly NormalMode _normal = new NormalMode();
+	// Hide & Seek round parameters (host picks the seeker + timings; resent to late joiners).
+	private int _roundSeekerId = -1;
+	private float _roundHideSeconds = 20f;
+	private float _roundSeekSeconds = 120f;
+	private bool _pendingHideSeekStart;
 	private Mode _mode = Mode.Normal;
 	private bool _roundActive;
 	private int _roundPlayerCount = 1;
@@ -580,6 +587,11 @@ internal class HostPanelController : MonoBehaviour
 	private string _roundMapHubId;
 	private string _roundMapKind = "current";
 	private volatile bool _mapDownloading;
+	// Sharing a local, unpublished map to the hub (privately) before a round can start. The upload runs off the main
+	// thread; when it returns, OnStartClicked is re-entered with the resulting private hub id ready.
+	private volatile bool _sharingMap;
+	private string _pendingPrivateId;
+	private int _pendingPrivateMapIndex = -1;
 	private string _statusMessage = "";
 	// The host's position captured when the round starts: everyone teleports
 	// here on start, and late joiners spawn here too (the host's first spawn).
@@ -626,7 +638,8 @@ internal class HostPanelController : MonoBehaviour
 			{
 				_localMovement = playerGo.GetComponent<Movement>();
 				if (_mode == Mode.Coop && _localMovement != null) _coop.RefreshSceneReferences(_localMovement);
-				if (_mode == Mode.Normal && _localMovement != null && _lastAppliedAbilities != null)
+				if (_mode == Mode.HideAndSeek && _localMovement != null) _hideSeek.RefreshLocalMovement(_localMovement);
+				if (_mode != Mode.Coop && _localMovement != null && _lastAppliedAbilities != null)
 					_normal.Apply(_localMovement, _lastAppliedAbilities);
 				if (_roundActive && _localMovement != null) TeleportLocalPlayerToStartSpawn();
 			}
@@ -682,6 +695,10 @@ internal class HostPanelController : MonoBehaviour
 			}
 			_coop.Tick(Time.unscaledDeltaTime, mgr.IsHost, mgr.SendGameMessage);
 		}
+		else if (_mode == Mode.HideAndSeek && _hideSeek.Active)
+		{
+			_hideSeek.Tick(Time.unscaledDeltaTime, mgr.SendGameMessage);
+		}
 	}
 
 	private void OnGameMessage(int from, JObject payload)
@@ -699,7 +716,13 @@ internal class HostPanelController : MonoBehaviour
 			_lastAppliedRoundId = roundId;
 
 			var modeStr = (string)payload["mode"];
-			_mode = modeStr == "coop" ? Mode.Coop : Mode.Normal;
+			_mode = modeStr == "coop" ? Mode.Coop : modeStr == "hideseek" ? Mode.HideAndSeek : Mode.Normal;
+			if (_mode == Mode.HideAndSeek)
+			{
+				_roundSeekerId = payload["seekerId"]?.Value<int>() ?? -1;
+				_roundHideSeconds = payload["hideSeconds"]?.Value<float>() ?? 20f;
+				_roundSeekSeconds = payload["seekSeconds"]?.Value<float>() ?? 120f;
+			}
 			_readyStates.Clear();
 			_roundActive = true;
 			if (MpNetworkManager.LatestMpPanel != null) MpNetworkManager.LatestMpPanel.SetActive(false);
@@ -718,6 +741,7 @@ internal class HostPanelController : MonoBehaviour
 			_pendingAbilities = _mode != Mode.Coop ? payload["abilities"] as JObject : null;
 			_lastAppliedAbilities = _pendingAbilities;
 			_pendingModeStart = _mode == Mode.Coop;
+			_pendingHideSeekStart = _mode == Mode.HideAndSeek;
 			TryStartModeEconomy();
 			TryApplyPendingAbilities();
 			_pendingTeleportToStart = true;
@@ -739,6 +763,10 @@ internal class HostPanelController : MonoBehaviour
 		else if (kind == "coopSync" || kind == "coopDelta")
 		{
 			_coop.HandleMessage(kind, payload, from, MpNetworkManager.Instance.LocalPlayerId);
+		}
+		else if (kind == "hs_tag")
+		{
+			_hideSeek.OnMessage(payload);
 		}
 	}
 
@@ -782,14 +810,27 @@ internal class HostPanelController : MonoBehaviour
 
 	private void TryStartModeEconomy()
 	{
-		if (!_pendingModeStart || _localMovement == null) return;
-		_pendingModeStart = false;
-		try
+		if (_localMovement == null) return;
+		if (_pendingModeStart)
 		{
-			var mgrInst = MpNetworkManager.Instance;
-			_coop.Begin(mgrInst.IsHost, _roundPlayerCount, _localMovement, _selectedSaveName);
+			_pendingModeStart = false;
+			try
+			{
+				var mgrInst = MpNetworkManager.Instance;
+				_coop.Begin(mgrInst.IsHost, _roundPlayerCount, _localMovement, _selectedSaveName);
+			}
+			catch (System.Exception e) { Debug.LogError("[HostPanel] Coop.Begin failed: " + e); }
 		}
-		catch (System.Exception e) { Debug.LogError("[HostPanel] Coop.Begin failed: " + e); }
+		if (_pendingHideSeekStart)
+		{
+			_pendingHideSeekStart = false;
+			try
+			{
+				var mgrInst = MpNetworkManager.Instance;
+				_hideSeek.Begin(mgrInst.LocalPlayerId, _localMovement, _roundSeekerId, _roundHideSeconds, _roundSeekSeconds);
+			}
+			catch (System.Exception e) { Debug.LogError("[HostPanel] HideSeek.Begin failed: " + e); }
+		}
 	}
 
 	private void EndRoundLocally(string reason)
@@ -805,6 +846,8 @@ internal class HostPanelController : MonoBehaviour
 		if (_mode == Mode.Coop) _coop.HideCloneUpgradeBoxes();
 		_coop.RestoreCloneUpgradeBoxes();
 		if (_mode == Mode.Coop) _coop.End(MpNetworkManager.Instance?.IsHost ?? false);
+		_hideSeek.End();
+		_pendingHideSeekStart = false;
 	}
 
 	private bool _pendingMenuClose;
@@ -913,10 +956,49 @@ internal class HostPanelController : MonoBehaviour
 		EndRoundLocally("host ended the session");
 	}
 
+	// Uploads a local, unpublished map to the hub privately (via the app, which holds the login), off the main thread.
+	// On success it stores the returned id and re-enters OnStartClicked so the round starts with that id as its mapHubId.
+	private void BeginShareLocalMap(int mapIndex, MpMapLibrary.HostableMap map)
+	{
+		if (_sharingMap) return;
+		var link = Recharge.Module.Net.RechargeNetModule.SharedLink;
+		if (link == null) { _statusMessage = "Can't share this map: the app link isn't connected."; return; }
+		_sharingMap = true;
+		_statusMessage = "Sharing map...";
+		string folder = map.LocalId;
+		string name = map.Name;
+		System.Threading.Tasks.Task.Run(async () =>
+		{
+			string id = null, error = null;
+			try
+			{
+				var args = new Recharge.Core.Json.JsonObject();
+				args["folder"] = new Recharge.Core.Json.JsonString(folder);
+				args["name"] = new Recharge.Core.Json.JsonString(name);
+				args["author"] = new Recharge.Core.Json.JsonString("");
+				var result = await link.RequestAsync("map.sharePrivate", args, System.TimeSpan.FromMinutes(5)).ConfigureAwait(false);
+				if (result is Recharge.Core.Json.JsonObject ro && ro.TryGetValue("id", out var idn) && idn is Recharge.Core.Json.JsonString ids && ids.Value.Length > 0)
+					id = ids.Value;
+				else error = "the app did not return a map id";
+			}
+			catch (System.Exception e) { error = e.Message; }
+
+			var m = MpNetworkManager.Instance;
+			if (m == null) { _sharingMap = false; return; }
+			m.RunOnMain(() =>
+			{
+				_sharingMap = false;
+				if (id != null) { _pendingPrivateId = id; _pendingPrivateMapIndex = mapIndex; OnStartClicked(); }
+				else _statusMessage = "Couldn't share map: " + (error ?? "unknown error");
+			});
+		});
+	}
+
 	private void OnStartClicked()
 	{
 		var mgr = MpNetworkManager.Instance;
 		if (mgr == null || !mgr.InLobby || !mgr.IsHost || _roundActive) return;
+		if (_sharingMap) { _statusMessage = "Sharing map..."; return; }
 		// Co-op waits for everyone to ready up; normal mode starts on demand.
 		if (_mode == Mode.Coop && !AllReady(mgr)) { _statusMessage = "Waiting for everyone to be ready."; return; }
 
@@ -934,8 +1016,27 @@ internal class HostPanelController : MonoBehaviour
 		if (_selectedMapIndex >= 0 && _selectedMapIndex < _hostableMaps.Count)
 		{
 			var map = _hostableMaps[_selectedMapIndex];
-			mapHubId = map.HubId;
 			mapName = map.Name;
+			if (map.LocalOnly)
+			{
+				// A local map that isn't on the hub: upload it privately first, then re-enter with its id. The upload
+				// is slow and off-thread, so bail out of this start and let the completion re-call OnStartClicked.
+				if (_pendingPrivateId != null && _pendingPrivateMapIndex == _selectedMapIndex)
+				{
+					mapHubId = _pendingPrivateId;
+					_pendingPrivateId = null;
+					_pendingPrivateMapIndex = -1;
+				}
+				else
+				{
+					BeginShareLocalMap(_selectedMapIndex, map);
+					return;
+				}
+			}
+			else
+			{
+				mapHubId = map.HubId;
+			}
 		}
 		var mapKind = _selectedMapIndex == -2 ? "base" : _selectedMapIndex == -3 ? "bside" : "current";
 
@@ -945,11 +1046,13 @@ internal class HostPanelController : MonoBehaviour
 		_sentRoundId++;
 		_roundResendAccumulator = 0f;
 		_roundPlayerCount = everyone.Count;
+		if (_mode == Mode.HideAndSeek)
+			_roundSeekerId = everyone[Random.Range(0, everyone.Count)];
 		Debug.Log($"[HostPanel] sending start: roundId={_sentRoundId} mode={_mode} everyone=[{string.Join(",", everyone)}] localId={mgr.LocalPlayerId}");
 		var startMsg = new JObject
 		{
 			["k"] = "start",
-			["mode"] = _mode == Mode.Coop ? "coop" : "normal",
+			["mode"] = ModeWire(_mode),
 			["mapHubId"] = mapHubId,
 			["mapName"] = mapName,
 			["mapKind"] = mapKind,
@@ -958,6 +1061,12 @@ internal class HostPanelController : MonoBehaviour
 			["roundId"] = _sentRoundId,
 			["playerCount"] = _roundPlayerCount,
 		};
+		if (_mode == Mode.HideAndSeek)
+		{
+			startMsg["seekerId"] = _roundSeekerId;
+			startMsg["hideSeconds"] = _roundHideSeconds;
+			startMsg["seekSeconds"] = _roundSeekSeconds;
+		}
 		if (_hasRoundSpawn) { startMsg["spawnX"] = _roundSpawnX; startMsg["spawnY"] = _roundSpawnY; }
 		mgr.SendGameMessage(startMsg);
 	}
@@ -971,7 +1080,7 @@ internal class HostPanelController : MonoBehaviour
 		var resend = new JObject
 		{
 			["k"] = "start",
-			["mode"] = _mode == Mode.Coop ? "coop" : "normal",
+			["mode"] = ModeWire(_mode),
 			["mapHubId"] = _roundMapHubId,
 			["mapName"] = null,
 			["mapKind"] = _roundMapKind,
@@ -980,9 +1089,18 @@ internal class HostPanelController : MonoBehaviour
 			["roundId"] = _sentRoundId,
 			["playerCount"] = _roundPlayerCount,
 		};
+		if (_mode == Mode.HideAndSeek)
+		{
+			// Keep the same seeker and timings so a late joiner slots into the round already in progress.
+			resend["seekerId"] = _roundSeekerId;
+			resend["hideSeconds"] = _roundHideSeconds;
+			resend["seekSeconds"] = _roundSeekSeconds;
+		}
 		// Late joiners get the host's first-spawn coordinate, unchanged.
 		if (_hasRoundSpawn) { resend["spawnX"] = _roundSpawnX; resend["spawnY"] = _roundSpawnY; }
 		mgr.SendGameMessage(resend);
 	}
+
+	private static string ModeWire(Mode mode) => mode == Mode.Coop ? "coop" : mode == Mode.HideAndSeek ? "hideseek" : "normal";
 
 }

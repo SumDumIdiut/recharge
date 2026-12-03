@@ -112,7 +112,7 @@
 .player-card { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--glass); box-shadow: var(--hl); color: var(--text); text-decoration: none; min-width: 0; }
 .player-card:hover { border-color: var(--line-hi); background: var(--glass-hi); }
 .player-body { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
-.player-name { font-size: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-name { font-size: 24px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-made { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
 .profile-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; gap: 10px; }
 .profile-banner { height: 150px; background-size: cover; background-position: center; background-repeat: no-repeat; }

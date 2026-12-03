@@ -122,7 +122,7 @@ function multiplayerPanel(): HTMLElement {
     "How solid other players' banners look behind their names.",
     sliderControl(current.bannerOpacity, (v) => setMpDisplay({ bannerOpacity: v }))
   );
-  return panel('Multiplayer', names, bodies, pfps, banners);
+  return panel({ title: 'Multiplayer', icon: 'users' }, names, bodies, pfps, banners);
 }
 
 export function gameSection(): Section {
@@ -190,6 +190,6 @@ export function gameSection(): Section {
   const typed = row('Type a path', 'If the folder chooser is not available, enter the folder here.', wrap(field, use));
   typed.querySelector('.setting-copy')?.appendChild(error);
   void refresh();
-  const node = h('div', { className: 'settings-stack' }, panel('Game', location, typed, loaderRow()), multiplayerPanel());
+  const node = h('div', { className: 'settings-stack' }, panel({ title: 'Game', icon: 'gamepad' }, location, typed, loaderRow()), multiplayerPanel());
   return { node };
 }

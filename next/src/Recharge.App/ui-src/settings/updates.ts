@@ -129,7 +129,7 @@ export function updatesSection(): Section {
   void status();
   return {
     node: panel(
-      'Updates',
+      { title: 'Updates', icon: 'download' },
       row('Current version', '', version),
       row('Channel', 'Stable gets tested releases; Beta gets new things first.', channelHost),
       row('Update automatically', 'Check at start-up and every 6 hours, and download in the background.', autoHost),

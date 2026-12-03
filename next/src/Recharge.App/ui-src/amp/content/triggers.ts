@@ -15,11 +15,11 @@ import { ampLayer, boolOption, numberOption, selectOption, textOption, type Brus
 
 export const TRIGGERS = 'triggers';
 
-export interface TriggerKind { label: string; group: string; color: string; glyph: string; about: string }
+export interface TriggerKind { label: string; group: string; color: string; glyph: string; about: string; hidden?: boolean }
 
-/** The old editor's TRIGGER_KINDS, in its order. */
+/** The old editor's TRIGGER_KINDS, in its order. `hidden` kinds still load/save but aren't offered when placing. */
 export const TRIGGER_KINDS: Record<string, TriggerKind> = {
-  media: { glyph: '♪', label: 'Music / background', group: 'Level', color: '#c792ff', about: 'switches them when the player walks in' },
+  background: { glyph: '▦', label: 'Background', group: 'Level', color: '#c792ff', about: 'switches the background when the player walks in' },
   show: { glyph: '+', label: 'Show group', group: 'Groups', color: '#5fd4a0', about: 'turns a group on' },
   hide: { glyph: '−', label: 'Hide group', group: 'Groups', color: '#e0736a', about: 'turns a group off' },
   toggle: { glyph: '⇄', label: 'Toggle group', group: 'Groups', color: '#e0c36a', about: 'flips a group on / off' },
@@ -38,6 +38,8 @@ export const TRIGGER_KINDS: Record<string, TriggerKind> = {
   music: { glyph: '♫', label: 'Music', group: 'Sound', color: '#c792ff', about: 'switches the music when the player walks in' },
   sfx: { glyph: '♬', label: 'Sound effect', group: 'Sound', color: '#f0a7ff', about: 'plays a game sound effect by name' },
   wind: { glyph: '≈', label: 'Wind / push', group: 'Player', color: '#8fd0ff', about: 'pushes the player while inside' },
+  // Legacy combined music+background trigger (now split into the Background and Music triggers). Kept so old maps still load and edit.
+  media: { glyph: '♪', label: 'Music / background', group: 'Level', color: '#c792ff', about: 'switches them when the player walks in', hidden: true },
 };
 export const GROUP_KINDS = new Set(['show', 'hide', 'toggle', 'move']);
 export const MARKER_KINDS = new Set(['teleport', 'respawn']);
@@ -63,18 +65,19 @@ export function newTrigger(kind: string): Trigger {
   if (MARKER_KINDS.has(kind)) Object.assign(t, { tx: 512, ty: 0 });
   if (kind === 'zoom') t.size = 1.5;
   if (kind === 'message') Object.assign(t, { text: 'Hello!', seconds: 3 });
-  if (kind === 'launch') Object.assign(t, { vx: 0, vy: 90 });
+  if (kind === 'launch') Object.assign(t, { vx: 0, vy: 700 });
   if (kind === 'boost') Object.assign(t, { speed: 1, jump: 1, gravity: 0.5, dash: 1 });
   if (kind === 'abilities') Object.assign(t, { setJumps: true, airJumps: 2, setDashes: true, airDashes: 1 });
   if (kind === 'slowmo') t.timeScale = 0.5;
   if (kind === 'music') t.music = 'game:Area1Track1';
   if (kind === 'sfx') Object.assign(t, { sound: '', volume: 1 });
   if (kind === 'wind') Object.assign(t, { wx: 200, wy: 0 });
+  if (kind === 'background') t.background = 'level';
   if (GROUP_KINDS.has(kind)) t.group = '1';
   return t;
 }
-const kindOf = (t: Trigger): string => (TRIGGER_KINDS[t.kind] ? t.kind : 'media');
-const norm = (v: unknown): Trigger => ({ ...newTrigger('media'), ...((v as Partial<Trigger>) || {}) });
+const kindOf = (t: Trigger): string => (TRIGGER_KINDS[t.kind] ? t.kind : 'background');
+const norm = (v: unknown): Trigger => ({ kind: 'background', w: 256, h: 256, ...((v as Partial<Trigger>) || {}) });
 
 /** The text shown on a zone (the old triggerLabel). */
 export function triggerLabel(t: Trigger): string {
@@ -89,6 +92,7 @@ export function triggerLabel(t: Trigger): string {
     : k === 'launch' ? ` ${t.vx || 0}, ${t.vy || 0}`
     : k === 'abilities' ? ' ' + [t.setJumps ? (t.airJumps ?? 0) + 'j' : '', t.setDashes ? (t.airDashes ?? 0) + 'd' : ''].filter(Boolean).join(' ')
     : k === 'slowmo' ? ' x' + (t.timeScale ?? 0.5)
+    : k === 'background' ? ' ' + (!t.background ? 'none' : t.background === 'level' ? 'level' : t.background.image)
     : k === 'music' ? ' ' + (t.music === 'none' ? 'silence' : t.music === 'level' ? 'level' : (GAME_TRACKS.find(([id]) => 'game:' + id === t.music)?.[1] ?? t.music ?? ''))
     : k === 'sfx' ? ': ' + (t.sound || '?')
     : k === 'wind' ? ` ${t.wx || 0}, ${t.wy || 0}` : '';
@@ -100,6 +104,7 @@ export function triggerJson(t: Trigger, x: number, y: number): Json {
   const k = kindOf(t);
   const o: Json = { type: 'trigger', kind: k, x: Math.round(x), y: Math.round(y), w: t.w, h: t.h, ...(t.once ? { once: true } : {}) };
   if (k === 'media') Object.assign(o, t.music ? { music: t.music } : {}, t.background ? { background: t.background === 'level' ? 'level' : { image: t.background.image, parallax: t.background.parallax ?? 0.8, scale: t.background.scale ?? 1 } } : {});
+  if (k === 'background') Object.assign(o, t.background ? { background: t.background === 'level' ? 'level' : { image: t.background.image, parallax: t.background.parallax ?? 0.8, scale: t.background.scale ?? 1 } } : {});
   if (GROUP_KINDS.has(k)) o.group = t.group || '';
   if (k === 'move') Object.assign(o, { dx: t.dx || 0, dy: t.dy || 0, time: t.time ?? 1, ...(t.back ? { back: true } : {}) });
   if (MARKER_KINDS.has(k)) Object.assign(o, { tx: Math.round(x + (t.tx || 0)), ty: Math.round(y + (t.ty || 0)) });
@@ -152,7 +157,7 @@ export const triggers: ContentType = {
     }
     return best ? parseKey(best.key) : null;
   },
-  brushes: Object.entries(TRIGGER_KINDS).map(([id, d]): Brush => ({ id, label: d.label, group: d.group, thumb: { glyph: d.glyph, color: d.color } })),
+  brushes: Object.entries(TRIGGER_KINDS).filter(([, d]) => !d.hidden).map(([id, d]): Brush => ({ id, label: d.label, group: d.group, thumb: { glyph: d.glyph, color: d.color } })),
   place: (brush) => newTrigger(brush.id),
   brushOf(value) {
     if (!value) return null;
@@ -162,12 +167,12 @@ export const triggers: ContentType = {
   options(value): OptionDef[] {
     const t = norm(value), k = kindOf(t);
     const out: OptionDef[] = [{
-      key: 'kind', label: 'Kind', type: 'select', hint: TRIGGER_KINDS[k].about, choices: Object.entries(TRIGGER_KINDS).map(([v, d]) => ({ value: v, label: d.label })),
+      key: 'kind', label: 'Kind', type: 'select', hint: TRIGGER_KINDS[k].about, choices: Object.entries(TRIGGER_KINDS).filter(([v, d]) => !d.hidden || v === k).map(([v, d]) => ({ value: v, label: d.label })),
       get: (v) => kindOf(norm(v)),
       set: (v, x) => ({ ...newTrigger(String(x)), w: norm(v).w, h: norm(v).h, ...(norm(v).once ? { once: true } : {}), kind: String(x) }),
     }];
-    if (k === 'media') {
-      out.push({ ...selectOption('music', 'Music', '', MUSIC_CHOICES), get: (v) => norm(v).music ?? '', set: (v, x) => { const { music: _m, ...rest } = norm(v); return String(x) ? { ...rest, music: String(x) } : rest; } });
+    if (k === 'media' || k === 'background') {
+      if (k === 'media') out.push({ ...selectOption('music', 'Music', '', MUSIC_CHOICES), get: (v) => norm(v).music ?? '', set: (v, x) => { const { music: _m, ...rest } = norm(v); return String(x) ? { ...rest, music: String(x) } : rest; } });
       const custom = typeof t.background === 'object';
       out.push({
         key: 'background', label: 'Background', type: 'select', hint: 'The level has no image library here: pick the level\'s own, or leave it.',
@@ -189,7 +194,7 @@ export const triggers: ContentType = {
     if (MARKER_KINDS.has(k)) out.push(num('tx', 'Marker right', 512, { min: -9999, max: 9999, step: 16, unit: 'units', hint: 'The circle is where the player ends up.' }), num('ty', 'Marker up', 0, { min: -9999, max: 9999, step: 16, unit: 'units' }));
     if (k === 'zoom') out.push(num('size', 'Zoom', 1.5, { min: 0.1, max: 10, step: 0.1, hint: '1 = normal, 2 = see twice as far.' }));
     if (k === 'message') out.push(textOption('text', 'Text', 'Hello!'), num('seconds', 'Seconds on screen', 3, { min: 0.5, max: 600, step: 0.5, unit: 's' }));
-    if (k === 'launch') out.push(num('vx', 'Launch right', 0, { min: -999, max: 999, step: 5, unit: 'u/s' }), num('vy', 'Launch up', 90, { min: -999, max: 999, step: 5, unit: 'u/s', hint: 'Negative sends the player down.' }));
+    if (k === 'launch') out.push(num('vx', 'Launch right', 0, { min: -2000, max: 2000, step: 10, unit: 'u/s' }), num('vy', 'Launch up', 700, { min: -2000, max: 2000, step: 10, unit: 'u/s', hint: 'A normal jump is ~780. Negative sends the player down.' }));
     if (k === 'boost') out.push(
       num('speed', 'Run speed', 1, { min: 0, max: 5, step: 0.1, unit: 'x', hint: '1 = normal.' }),
       num('jump', 'Jump height', 1, { min: 0, max: 5, step: 0.1, unit: 'x' }),

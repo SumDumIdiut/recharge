@@ -24,6 +24,18 @@ const colorOf = (m?: NodeManifest): string => m?.appearance.find((a) => a.color)
 const glyphOf = (m?: NodeManifest): string => m?.appearance.find((a) => a.glyph)?.glyph ?? m?.icon ?? '?';
 const brushOfNode = (m: NodeManifest): Brush => ({ id: m.id, label: m.label, group: m.category, thumb: { glyph: glyphOf(m), color: colorOf(m) } });
 
+/** A node zone's badge text: its name in caps plus its option values, the same shape as a trigger zone's label (e.g. "GRAVITY 0.4x"). */
+function nodeLabel(m: NodeManifest | undefined, nv: NodeValue): string {
+  if (!m) return (nv.nodeId || 'node').toUpperCase();
+  const parts = m.options.map((o) => {
+    const v = nv[o.key] ?? o.default;
+    if (o.type === 'bool') return v ? o.label : '';
+    if (o.type === 'number') return String(v) + (o.unit ?? '');
+    return v === undefined || v === '' ? '' : String(v);
+  }).filter(Boolean);
+  return m.label.toUpperCase() + (parts.length ? ' ' + parts.join(' ') : '');
+}
+
 const colorOption = (key: string, label: string, def: string, hint?: string): OptionDef => ({
   key, label, type: 'color', hint,
   get: (v) => { const x = (v as Record<string, unknown>)?.[key]; return typeof x === 'string' ? x : def; },
@@ -102,7 +114,7 @@ export const nodes: ContentType = {
   },
   draw(env: DrawEnv, _map, _x, _y, value, sx, sy, size) {
     const nv = val(value), m = nodeById(nv.nodeId), ctx = env.ctx, k = size / CELL;
-    const color = colorOf(m), glyph = glyphOf(m);
+    const color = colorOf(m), glyph = glyphOf(m), label = nodeLabel(m, nv);
     const cx = sx + size / 2, cy = sy + size / 2;
     ctx.save();
     if (isZone(m)) {
@@ -112,19 +124,35 @@ export const nodes: ContentType = {
       ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = color;
       ctx.strokeRect(cx - w / 2, cy - h / 2, w, h);
       ctx.setLineDash([]);
+      // a top-left badge (glyph + the node's name), the same as a trigger zone
+      if (size >= 6) {
+        const fs = Math.max(9, Math.min(15, size * 0.6));
+        ctx.font = '700 ' + fs + 'px system-ui, sans-serif';
+        ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+        const text = size >= 14 ? glyph + '  ' + label : glyph;
+        const bw = Math.min(w - 4, ctx.measureText(text).width + 12), bh = fs + 8;
+        const bx = cx - w / 2 + 3, by = cy - h / 2 + 3;
+        ctx.fillStyle = 'rgba(12,16,12,0.82)'; ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = color; ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = color;
+        ctx.save(); ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.clip();
+        ctx.fillText(text, bx + 6, by + bh / 2 + 0.5);
+        ctx.restore();
+        ctx.textBaseline = 'alphabetic';
+      }
     } else {
       const r = size * 0.4;
       ctx.fillStyle = color + '33'; ctx.strokeStyle = color; ctx.lineWidth = 1.5;
       ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
       ctx.strokeRect(cx - r, cy - r, r * 2, r * 2);
-    }
-    if (size >= 8) {
-      const fs = Math.max(10, Math.min(20, size * 0.5));
-      ctx.font = '700 ' + fs + 'px system-ui, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = color;
-      ctx.fillText(glyph, cx, cy + 0.5);
-      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      if (size >= 8) {
+        const fs = Math.max(10, Math.min(20, size * 0.5));
+        ctx.font = '700 ' + fs + 'px system-ui, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = color;
+        ctx.fillText(glyph, cx, cy + 0.5);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      }
     }
     ctx.restore();
   },

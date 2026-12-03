@@ -5,6 +5,7 @@ import { toast } from '../components/toast.js';
 import { isSidebarCollapsed, setSidebarCollapsed, onSidebarChange } from '../shell.js';
 import { getSettings, saveSettings } from './api.js';
 import { applyTheme, isEventOn, onThemeChange, type ThemeChoice } from './theme.js';
+import { navAnimEnabled, setNavAnim } from './navAnim.js';
 import { panel, row, setSwitch, switchControl, type Section } from './ui.js';
 import { backgroundSection } from './appearanceBackground.js';
 
@@ -14,6 +15,8 @@ export function appearanceSection(): Section {
     setSwitch(toggle, collapsed);
     void saveSettings({ sidebarCollapsed: collapsed }).catch(() => undefined);
   });
+
+  const navAnim = switchControl('Animated menu navigation', navAnimEnabled(), (next) => { setNavAnim(next); setSwitch(navAnim, next); });
 
   const choice = h('div', { className: 'theme-choice' });
   const auto = button('Automatic', { kind: 'secondary', title: 'Follows Recharge events: Halloween while the Halloween event runs', onClick: () => void pickTheme('auto') });
@@ -45,8 +48,9 @@ export function appearanceSection(): Section {
   const node = h('div', { className: 'appearance-stack' });
   node.append(
     panel(
-      'Appearance',
+      { title: 'Appearance', icon: 'image' },
       row('Collapse sidebar', 'Show only icons in the sidebar. It also collapses by itself in narrow windows.', toggle),
+      row('Animated navigation', 'Pages ease in as you move between them. Respects your system’s reduced-motion setting.', navAnim),
       row('Theme', 'Automatic follows Recharge events, like Halloween.', h('div', { className: 'settings-row-wrap' }, eventNote, choice))
     ),
     ...background.nodes

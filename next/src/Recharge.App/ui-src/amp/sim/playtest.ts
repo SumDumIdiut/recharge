@@ -33,6 +33,8 @@ export class Playtest {
   private raf = 0;
   private follow = true;
   private camera: Camera;
+  /** The editor's zoom when the run began, restored on stop; a Camera-zoom trigger scales it while inside. */
+  private baseZoom = 1;
   private redraw: () => void;
   private onStop: () => void;
   private onState: () => void;
@@ -65,6 +67,7 @@ export class Playtest {
     this.worldDirty = false;
     this.physics = physicsFor((this.map.raw?.player as PlayerRules | undefined) ?? null);
     this.spawn = Playtest.spawnPoint(this.map);
+    this.baseZoom = this.camera.zoom;
     this.reset(true);
     this.active = true;
     this.running = true;
@@ -88,6 +91,7 @@ export class Playtest {
     for (const [t, f] of this.listeners) window.removeEventListener(t, f, true);
     this.listeners = [];
     this.ctl.clear();
+    this.camera.zoom = this.baseZoom; // undo any Camera-zoom trigger
     this.onStop();
     this.redraw();
   }
@@ -147,6 +151,8 @@ export class Playtest {
     this.acc += Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
     while (this.acc >= DT) { this.tick(this.ctl.mask()); this.acc -= DT; }
+    // a Camera-zoom trigger pulls the view out (size>1 = see further); 1 restores the editor's zoom
+    this.camera.zoom = this.baseZoom / Math.max(0.1, this.state.zoom ?? 1);
     if (this.follow) {
       this.camera.x += (this.state.x - this.camera.x) * 0.12;
       this.camera.y += (this.state.y + 40 - this.camera.y) * 0.12;
@@ -187,6 +193,17 @@ export class Playtest {
     ctx.strokeStyle = '#141414';
     ctx.lineWidth = 2;
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    // a Message trigger's text, centred near the top while it lasts
+    if (this.state.msg && (this.state.msgUntil === undefined || this.state.f < this.state.msgUntil)) {
+      ctx.font = '700 20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      const tw = ctx.measureText(this.state.msg).width;
+      ctx.fillStyle = 'rgba(16,18,20,0.82)';
+      ctx.fillRect(cam.width / 2 - tw / 2 - 16, 24, tw + 32, 36);
+      ctx.fillStyle = '#f9ffe4';
+      ctx.fillText(this.state.msg, cam.width / 2, 48);
+      ctx.textAlign = 'left';
+    }
     // HUD
     ctx.font = '600 13px system-ui, sans-serif';
     ctx.textAlign = 'left';

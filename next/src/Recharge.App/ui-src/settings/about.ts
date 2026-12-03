@@ -8,7 +8,7 @@ export function aboutSection(): Section {
     list.appendChild(h('dt', { text: label }));
     list.appendChild(h('dd', { text: value }));
   };
-  const node = panel('About', list);
+  const node = panel({ title: 'About', icon: 'info' }, list);
   add('App', '…');
   void call<AppInfo>('app.info').then(
     (info) => {

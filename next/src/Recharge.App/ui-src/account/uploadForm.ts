@@ -26,7 +26,7 @@ async function pick(title: string, name: string, extensions: string[], multiple:
 export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): void {
   const state: UploadForm = {
     kind: 'mod', repo: '', name: '', author: currentUser()?.username || '', version: '', description: '',
-    source: 'zip', zipPath: '', gallery: [], release: null,
+    source: 'zip', zipPath: '', gallery: [], release: null, credits: '',
   };
   let busy = false;
   let sourceChosen = false;   // the person picked a source themselves; do not flip it when a release arrives
@@ -64,7 +64,12 @@ export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): v
   descField.appendChild(counter(descInput, DESCRIPTION_MAX));
   const metaRow = h('div', { className: 'upload-row' }, field('Name', nameInput), field('Version', versionInput));
 
-  body.append(kindField, repoField, fileBox, metaRow, field('Author', authorInput), descField, shotsBox, errors.element);
+  // Maps can credit extra authors (co-designers, art, testing). Display-only: the upload is still owned by this account.
+  const creditsInput = textInput('', 'Other authors, e.g. "co-design by Sam, art by Lee"', 300);
+  const creditsField = field('Credits', creditsInput);
+  creditsField.appendChild(h('span', { className: 'form-hint dim', text: 'Shown on the map page. It does not change who owns the upload.' }));
+
+  body.append(kindField, repoField, fileBox, metaRow, field('Author', authorInput), creditsField, descField, shotsBox, errors.element);
 
   function sync(): void {
     state.repo = repoInput.value;
@@ -72,6 +77,7 @@ export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): v
     state.author = authorInput.value;
     state.version = versionInput.value;
     state.description = descInput.value;
+    state.credits = creditsInput.value;
   }
 
   function paintFile(): void {
@@ -167,6 +173,7 @@ export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): v
     sync();
     const mod = state.kind === 'mod';
     repoField.hidden = !mod;   // the GitHub repo is required for mods only
+    creditsField.hidden = state.kind !== 'map';   // extra-authors credit is a maps-only field
     nameInput.placeholder = KIND_NAME[state.kind];
     paintFile();
     // Backgrounds and playlists get their preview from the uploaded file, so there is no separate screenshots picker.

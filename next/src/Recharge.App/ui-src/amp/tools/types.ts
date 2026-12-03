@@ -15,6 +15,8 @@ export interface EditorState {
   layer: string;
   /** The selected placed thing, if any. */
   selection: { layer: string; key: string } | null;
+  /** The rest of a box-selection (the primary is `selection`); Move and Delete act on all of them. */
+  multi?: Array<{ layer: string; key: string }>;
   /** The course (number) the next gate goes to; 0: none yet. */
   course?: number;
 }

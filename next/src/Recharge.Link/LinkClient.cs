@@ -18,7 +18,10 @@ public sealed class LinkClient : IDisposable
     private readonly object _gate = new object();
     private readonly CancellationTokenSource _cts = new CancellationTokenSource();
     private readonly Dictionary<string, Func<JsonNode, Task>> _handlers = new Dictionary<string, Func<JsonNode, Task>>(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> _pendingRequests =
+        new ConcurrentDictionary<string, TaskCompletionSource<JsonObject>>();
     private readonly Dictionary<string, JsonNode> _state = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+    private long _nextRequest;
     private readonly TaskCompletionSource<bool> _firstConnect = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _port;
     private string _token;
@@ -108,6 +111,61 @@ public sealed class LinkClient : IDisposable
         return m;
     }
 
+    /// <summary>
+    /// Asks the app to run a request and waits for its result (the one game→app call direction, mirroring the app's
+    /// intents). Returns the app's result node. Throws InvalidOperationException when not connected, on a timeout, a
+    /// disconnect, or when the app's handler reported an error (its message is carried through).
+    /// </summary>
+    public async Task<JsonNode> RequestAsync(string kind, JsonNode? args, TimeSpan timeout)
+    {
+        LinkChannel? ch;
+        lock (_gate) ch = _channel;
+        var id = "r" + Interlocked.Increment(ref _nextRequest).ToString();
+        if (ch == null) throw new InvalidOperationException("not connected to the app");
+        var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingRequests[id] = tcs;
+        var msg = Frames.Msg("request");
+        msg["id"] = new JsonString(id);
+        msg["kind"] = new JsonString(kind);
+        msg["args"] = args ?? JsonNull.Instance;
+        try
+        {
+            if (!await ch.SendAsync(msg).ConfigureAwait(false))
+            {
+                _pendingRequests.TryRemove(id, out _);
+                throw new InvalidOperationException("not connected to the app");
+            }
+            var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout)).ConfigureAwait(false);
+            if (done != tcs.Task)
+            {
+                _pendingRequests.TryRemove(id, out _);
+                throw new InvalidOperationException("the app did not answer in time");
+            }
+            JsonObject reply = tcs.Task.Result;
+            bool ok = reply.TryGetValue("ok", out var okNode) && okNode is JsonBool b && b.Value;
+            if (!ok) throw new InvalidOperationException(Frames.Str(reply, "error") ?? "the app could not do that");
+            return reply.TryGetValue("result", out var r) ? r : JsonNull.Instance;
+        }
+        catch (InvalidOperationException) { throw; }
+        catch (Exception e)
+        {
+            _pendingRequests.TryRemove(id, out _);
+            throw new InvalidOperationException(e.Message);
+        }
+    }
+
+    private void FailPendingRequests(string reason)
+    {
+        foreach (var kv in _pendingRequests)
+            if (_pendingRequests.TryRemove(kv.Key, out var tcs))
+            {
+                var err = Frames.Msg("response");
+                err["ok"] = JsonBool.False;
+                err["error"] = new JsonString(reason);
+                tcs.TrySetResult(err);
+            }
+    }
+
     private async Task RunLoop()
     {
         while (!_cts.IsCancellationRequested)
@@ -153,6 +211,7 @@ public sealed class LinkClient : IDisposable
             {
                 bool was;
                 lock (_gate) { was = ReferenceEquals(_channel, channel); if (was) _channel = null; }
+                FailPendingRequests("disconnected from the app");
                 closed.TrySetResult(true);
                 if (was) Raise(Disconnected);
             });
@@ -179,6 +238,12 @@ public sealed class LinkClient : IDisposable
 
     private async Task OnMessage(JsonObject msg)
     {
+        if (Frames.Str(msg, "t") == "response")
+        {
+            var rid = Frames.Str(msg, "id");
+            if (rid != null && _pendingRequests.TryRemove(rid, out var rtcs)) rtcs.TrySetResult(msg);
+            return;
+        }
         if (Frames.Str(msg, "t") != "intent") return;
         var id = Frames.Str(msg, "id");
         var kind = Frames.Str(msg, "kind");
@@ -229,6 +294,7 @@ public sealed class LinkClient : IDisposable
         }
         try { _cts.Cancel(); } catch (ObjectDisposedException) { }
         _firstConnect.TrySetResult(false);
+        FailPendingRequests("the link was closed");
         ch?.Dispose();
         try { _loop.Wait(3000); } catch (Exception) { }
         _cts.Dispose();

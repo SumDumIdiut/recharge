@@ -61,7 +61,8 @@ export function demoMap(): AmpMap {
   m.set('triggers', cellKey(4, 2), { ...newTrigger('message'), text: 'Mind the gap!', w: 192, h: 128, once: true });
   m.set('triggers', cellKey(14, 3), { ...newTrigger('zoom'), w: 192, h: 192 });
   m.set('triggers', cellKey(27, 5), { ...newTrigger('toggle'), group: 'door', w: 128, h: 128 });
-  m.set('triggers', cellKey(-8, 5), { ...newTrigger('media'), music: 'game:Overgrowth', background: 'level', w: 160, h: 160 });
+  m.set('triggers', cellKey(-8, 5), { ...newTrigger('background'), background: 'level', w: 160, h: 160 });
+  m.set('triggers', cellKey(-8, 8), { ...newTrigger('music'), music: 'game:Overgrowth', w: 160, h: 160 });
   // scenery: behind (back layer), in the main layer (behind the ground tiles), in front
   const fg2 = addLayer(m, 'Foreground 2', 'front');
   m.set('deco@back', cellKey(1, 3), { s: 'Mossy - MossyHills_2', an: 'b', sc: 1.2, a: 0.8 });

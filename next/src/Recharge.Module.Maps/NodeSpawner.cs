@@ -37,6 +37,11 @@ internal static class NodeSpawner
         go.transform.SetParent(w.Root, false);
         go.transform.SetPositionAndRotation(w.Point(obj), MapWorld.Rot(obj));
 
+        // A visible coloured panel for the node (like a trigger zone), sized to its box (zones) or a cell (others).
+        float nw = obj["w"]?.Value<float>() ?? (m.Place == "zone" ? 192f : 64f);
+        float nh = obj["h"]?.Value<float>() ?? (m.Place == "zone" ? 192f : 64f);
+        if (m.Visual == null) ZonePanel.Add(go, ZonePanel.Hex(m.Color, new Color(0.56f, 0.82f, 1f)), nw, nh);
+
         if (m.Visual != null)
         {
             var sprite = RealAssetPalette.SpriteByName(m.Visual.Sprite);
@@ -58,14 +63,13 @@ internal static class NodeSpawner
             var box = go.AddComponent<BoxCollider2D>();
             box.isTrigger = m.Collider == null || m.Collider.Trigger;
             box.size = new Vector2(obj["w"]?.Value<float>() ?? 64f, obj["h"]?.Value<float>() ?? 64f);
-        }
-
-        if (m.HasKill)
-        {
+            // On the Default layer the player never reports a trigger overlap; the Spikes layer is the one it interacts
+            // with (what kill zones use), so every event node needs it or its OnTriggerEnter never fires in-game.
             var spikes = w.RealTilemap("Spikes");
             if (spikes != null) go.layer = spikes.gameObject.layer;
-            go.AddComponent<spikeScript>();
         }
+
+        if (m.HasKill) go.AddComponent<spikeScript>();
 
         var rt = go.AddComponent<NodeRuntime>();
         rt.World = w;

@@ -159,6 +159,21 @@ const NAME_GRADIENTS: { label: string; colors: string[]; angle: number }[] = [
   { label: 'Toxic', colors: ['#b6ff3c', '#ffe14d'], angle: 45 },
   { label: 'Twilight', colors: ['#ff7a5c', '#c63ed8', '#2a2f8a'], angle: 200 },
   { label: 'Ice fire', colors: ['#5cb4ff', '#ffffff', '#ff5d3c'], angle: 90 },
+  { label: 'Peach', colors: ['#ffd9a0', '#ff9a76', '#ff6f91'], angle: 100 },
+  { label: 'Seafoam', colors: ['#43e97b', '#38f9d7'], angle: 120 },
+  { label: 'Flamingo', colors: ['#f093fb', '#f5576c'], angle: 100 },
+  { label: 'Mango', colors: ['#ffe259', '#ffa751'], angle: 100 },
+  { label: 'Bubblegum', colors: ['#ff6ec4', '#7873f5'], angle: 90 },
+  { label: 'Citrus', colors: ['#fdfc47', '#24fe41'], angle: 60 },
+  { label: 'Coral reef', colors: ['#ff5f6d', '#ffc371'], angle: 110 },
+  { label: 'Electric', colors: ['#00c3ff', '#ffff1c'], angle: 70 },
+  { label: 'Watermelon', colors: ['#ff4e50', '#f9d423'], angle: 90 },
+  { label: 'Jade', colors: ['#93f9b9', '#1d976c'], angle: 150 },
+  { label: 'Plum', colors: ['#dd5e89', '#f7bb97'], angle: 135 },
+  { label: 'Dragonfruit', colors: ['#ec008c', '#fc6767'], angle: 90 },
+  { label: 'Violet dusk', colors: ['#a18cd1', '#fbc2eb'], angle: 160 },
+  { label: 'Cyber', colors: ['#ff00cc', '#6a5cff', '#4dd8ff'], angle: 110 },
+  { label: 'Blossom', colors: ['#ffdde1', '#ee9ca7'], angle: 120 },
 ];
 
 function nameGradientCss(g: { colors: string[]; angle: number }): string {

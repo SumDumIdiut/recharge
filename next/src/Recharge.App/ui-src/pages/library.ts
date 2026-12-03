@@ -22,7 +22,7 @@ import { buildDetail, loadingDetail, notFoundDetail, type Detail, type DetailOpt
 import { clearCache, loadInstalled, loadKind, onHubChange, peekInstalled, peekKind } from '../lib/hub.js';
 import { perfRouteData } from '../perf.js';
 import {
-  actionsOf, annotate, installedItems, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
+  actionsOf, annotate, HUB_BASE, installedItems, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
   type InstalledData, type Item, type Kind, type Lists, type Sort,
 } from '../lib/library.js';
 
@@ -248,6 +248,12 @@ function renderBar(shown: number): void {
   paintInto(actionsHost, 'a' + uploadsOn + state.kind, () => [
     ...(state.kind === 'maps' && !uploadsOn
       ? [button('New map', { kind: 'ghost', icon: 'plus', title: 'Make a new map in the Amplifier', onClick: () => go('#/amp/new') })]
+      : []),
+    ...(state.kind === 'skins' && !uploadsOn
+      ? [button('Export template', {
+          kind: 'ghost', icon: 'download', title: 'Download the blank skin sheet to edit',
+          onClick: () => { call('open.url', { url: HUB_BASE + '/api/skin-template' }).catch((error) => toast(describeError(error), 'error')); },
+        })]
       : []),
     button('Upload', {
       kind: 'primary',

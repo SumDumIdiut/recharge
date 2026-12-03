@@ -10,6 +10,11 @@ export function allNodes(): NodeManifest[] { return [...REGISTRY.values()]; }
 export function nodeById(id: string): NodeManifest | undefined { return REGISTRY.get(id); }
 export function isCustomNode(id: string): boolean { return CUSTOM.has(id); }
 
+/** This browser's user-made nodes, in registration order - what an "Export nodes" file carries. */
+export function customNodes(): NodeManifest[] {
+  return [...CUSTOM].map((id) => REGISTRY.get(id)).filter((m): m is NodeManifest => !!m);
+}
+
 /** Register a user-made node and persist every custom node to this browser. */
 export function addCustomNode(m: NodeManifest): void {
   REGISTRY.set(m.id, m);

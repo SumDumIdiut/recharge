@@ -1,4 +1,5 @@
 import { h } from '../dom.js';
+import { icon } from '../icons.js';
 
 export function row(label: string, hint: string, control: Node): HTMLElement {
   const node = h('div', { className: 'setting-row' });
@@ -10,9 +11,18 @@ export function row(label: string, hint: string, control: Node): HTMLElement {
   return node;
 }
 
-export function panel(title: string, ...rows: Node[]): HTMLElement {
+export function panel(title: string | { title: string; icon?: string }, ...rows: Node[]): HTMLElement {
+  const label = typeof title === 'string' ? title : title.title;
+  const iconName = typeof title === 'string' ? undefined : title.icon;
   const node = h('section', { className: 'panel settings-panel' });
-  node.appendChild(h('h2', { className: 'panel-title', text: title }));
+  if (iconName) {
+    const head = h('h2', { className: 'panel-title has-icon' });
+    head.appendChild(icon(iconName, 22));
+    head.appendChild(h('span', { text: label }));
+    node.appendChild(head);
+  } else {
+    node.appendChild(h('h2', { className: 'panel-title', text: label }));
+  }
   for (const child of rows) node.appendChild(child);
   return node;
 }

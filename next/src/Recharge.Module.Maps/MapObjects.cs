@@ -387,6 +387,20 @@ internal static class MapObjects
         if (obj["behind"]?.Value<bool>() == true) (obj["depth"]?.Value<int>() == 2 ? w.BehindWalls : w.Behind).Add(go);
     }
 
+    // The editor's per-kind trigger colours, so an in-game zone reads the same colour as in the editor.
+    private static readonly Dictionary<string, string> TriggerHex = new Dictionary<string, string>
+    {
+        ["background"] = "c792ff", ["show"] = "5fd4a0", ["hide"] = "e0736a", ["toggle"] = "e0c36a",
+        ["move"] = "6aa8e0", ["teleport"] = "b07bff", ["kill"] = "ff4f6d", ["swapBlocks"] = "e0c36a",
+        ["respawn"] = "41f88d", ["zoom"] = "7ad7f0", ["message"] = "f0f07a", ["launch"] = "ff9a3c",
+        ["boost"] = "7affc3", ["abilities"] = "9ae66e", ["refill"] = "5fd4a0", ["slowmo"] = "b0a0ff",
+        ["music"] = "c792ff", ["sfx"] = "f0a7ff", ["wind"] = "8fd0ff", ["media"] = "c792ff",
+    };
+
+    // A see-through coloured panel the size of the trigger box, drawn above the level so the zone is visible while playing.
+    private static void AddTriggerSprite(GameObject go, string kind, float w, float h) =>
+        ZonePanel.Add(go, ZonePanel.Hex(TriggerHex.TryGetValue(kind, out var hex) ? hex : "ffffff", Color.white), w, h);
+
     // A zone acting as the player walks in: switching the music / background,
     // a group, or doing something to the player. A kill zone is the game's own spikeScript.
     private static void SpawnTrigger(MapWorld w, JObject obj)
@@ -397,11 +411,18 @@ internal static class MapObjects
         go.transform.position = w.Point(obj);
         var box = go.AddComponent<BoxCollider2D>();
         box.isTrigger = true;
-        box.size = new Vector2(obj["w"]?.Value<float>() ?? 256f, obj["h"]?.Value<float>() ?? 256f);
-        if (kind == "media")
+        float bw = obj["w"]?.Value<float>() ?? 256f, bh = obj["h"]?.Value<float>() ?? 256f;
+        box.size = new Vector2(bw, bh);
+        // The player only reports trigger overlaps on a layer its collider interacts with in the physics matrix.
+        // Fresh objects land on the Default layer, which the player does NOT collide with - so put every trigger on the
+        // Spikes layer (the one the kill zone already uses) or OnTriggerEnter2D never fires in-game.
+        var trigLayer = w.RealTilemap("Spikes");
+        if (trigLayer != null) go.layer = trigLayer.gameObject.layer;
+        AddTriggerSprite(go, kind, bw, bh);
+        if (kind == "media" || kind == "background")
         {
             var media = go.AddComponent<MapMediaTrigger>();
-            media.Music = obj["music"];
+            media.Music = kind == "media" ? obj["music"] : null;
             media.Background = obj["background"];
             media.Zone = obj["zone"]?.Value<int>() ?? 0;
             media.AreaState = obj["a1"]?.Value<int>() ?? -1;

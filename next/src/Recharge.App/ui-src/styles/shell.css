@@ -251,12 +251,16 @@ kbd {
 
 .page-view {
   min-height: 100%;
-  animation: page-in 120ms ease-out;
+}
+
+/* Animated menu navigation (Appearance > Animated navigation; on by default). */
+.nav-anim .page-view {
+  animation: page-in 190ms cubic-bezier(.22, .61, .36, 1);
 }
 
 @keyframes page-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .mount-error {
@@ -266,7 +270,7 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .page-view { animation: none; }
+  .nav-anim .page-view, .page-view { animation: none; }
   #sidebar { transition: none; }
 }
 

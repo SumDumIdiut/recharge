@@ -90,6 +90,8 @@ export interface UploadForm {
   zipPath: string;
   gallery: string[];
   release: ReleaseInfo | null;
+  /** Maps only: a free-text extra-authors credit line (co-designers, art, testing). The uploader still owns the upload. */
+  credits: string;
 }
 
 /** The first problem with the form, in plain words, or null when it can be sent. */
@@ -126,6 +128,7 @@ export function buildFields(form: UploadForm): Record<string, string> {
     fields.sourceUrl = githubRepoUrl(form.repo) || '';
     if (form.source === 'release') fields.fromRelease = '1';
   }
+  if (form.kind === 'map' && (form.credits ?? '').trim()) fields.credits = form.credits.trim();
   return fields;
 }
 

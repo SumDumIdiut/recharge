@@ -5,10 +5,99 @@ import { MOVERS, cycleSeconds, isDrawn, moverBoxes, norm, offsetAlong, progressA
 import { eachLayer } from '../core/layers.js';
 import { VINE, parseVine, vineBoxes } from '../content/vines.js';
 import { SPIKES, parseSpike, spikeBox, spikeTurn } from '../content/spikes.js';
+import { TRIGGERS } from '../content/triggers.js';
+import { NODES } from '../nodes/content.js';
+import { nodeById } from '../nodes/registry.js';
+import { behaviorDef } from '../nodes/behaviors.js';
+import type { BehaviorSpec, NodeManifest, ParamValue } from '../nodes/manifest.js';
 import type { AmpMap } from '../core/map.js';
 import { CELL, parseKey } from '../core/types.js';
 import { mapBounds } from '../model.js';
-import type { Box, Platform, World } from './step.js';
+import type { Box, Platform, SimZone, World } from './step.js';
+
+/** game units/sec -> sim units/frame (60 fps). */
+const VEL = 1 / 60;
+/** a wind push (game u/s^2, added each frame) -> sim units/frame velocity delta. */
+const WIND = 1 / 3600;
+
+const numOf = (v: unknown, def = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : def);
+
+interface Getters { num: (k: string, d?: number) => number; bool: (k: string) => boolean; str: (k: string, d?: string) => string }
+
+/** Fold one effect (a trigger kind or a node behaviour) onto a zone, centred at (cx, cy). Returns false if the effect has no player-physics meaning in the sim (music, groups, swap-blocks...). */
+function applyEffect(z: SimZone, id: string, cx: number, cy: number, g: Getters): boolean {
+  switch (id) {
+    case 'launch': case 'setVelocity': z.enterVel = [g.num('vx') * VEL, g.num('vy') * VEL]; return true;
+    case 'wind': z.insideWind = [g.num('vx') * WIND, g.num('vy') * WIND]; return true;
+    case 'boost': case 'scaleStats': {
+      const s = z.insideScale ?? { speed: 1, jump: 1, gravity: 1, dash: 1 };
+      z.insideScale = { speed: s.speed * g.num('speed', 1), jump: s.jump * g.num('jump', 1), gravity: s.gravity * g.num('gravity', 1), dash: s.dash * g.num('dash', 1) };
+      return true;
+    }
+    case 'teleport': z.enterTeleport = [cx + g.num('tx'), cy + g.num('ty')]; return true;
+    case 'refill': z.enterRefill = true; return true;
+    case 'kill': z.insideKill = true; return true;
+    case 'abilities': case 'setAbilities':
+      z.enterAbilities = { setJumps: g.bool('setJumps'), airJumps: g.num('airJumps', 1), setDashes: g.bool('setDashes'), airDashes: g.num('airDashes', 1), giveDash: g.bool('giveDash'), giveDoubleJump: g.bool('giveDoubleJump'), giveWallJump: g.bool('giveWallJump') };
+      return true;
+    case 'slowmo': z.insideSlow = g.num('timeScale', 0.5); return true;
+    case 'zoom': z.insideZoom = g.num('size', 1.5); return true;
+    case 'message': z.enterMessage = { text: g.str('text', 'Hello!'), seconds: g.num('seconds', 3) }; return true;
+    default: return false;
+  }
+}
+
+/** The trigger zones and node zones that act on the player, as sim boxes with pre-converted effects. */
+function buildZones(map: AmpMap): SimZone[] {
+  const out: SimZone[] = [];
+  // triggers: wind uses wx/wy, the rest use their own field names mapped to the shared vx/vy/tx/ty/speed... keys
+  for (const { data } of eachLayer(map, TRIGGERS)) {
+    for (const [key, value] of data) {
+      const t = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+      const kind = typeof t.kind === 'string' ? t.kind : '';
+      const c = parseKey(key), cx = c.x * CELL + CELL / 2, cy = c.y * CELL + CELL / 2;
+      const w = numOf(t.w, 256), h = numOf(t.h, 256);
+      const z: SimZone = { box: { x: cx - w / 2, y: cy - h / 2, w, h } };
+      const g: Getters = {
+        num: (k, d = 0) => (kind === 'wind' && k === 'vx' ? numOf(t.wx, d) : kind === 'wind' && k === 'vy' ? numOf(t.wy, d) : numOf(t[k], d)),
+        bool: (k) => t[k] === true,
+        str: (k, d = '') => (typeof t[k] === 'string' ? (t[k] as string) : d),
+      };
+      if (applyEffect(z, kind, cx, cy, g)) out.push(z);
+    }
+  }
+  // node zones: each behaviour the sim understands, with its params resolved (option-bound or literal)
+  for (const { data } of eachLayer(map, NODES)) {
+    for (const [key, value] of data) {
+      const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+      const m: NodeManifest | undefined = typeof v.nodeId === 'string' ? nodeById(v.nodeId) : undefined;
+      const col = m?.build.collider;
+      if (!m || !col || col.trigger === false || col.shape === 'none' || !m.build.behaviors.length) continue;
+      const c = parseKey(key), cx = c.x * CELL + CELL / 2, cy = c.y * CELL + CELL / 2;
+      const w = m.place === 'zone' ? numOf(v.w, 192) : CELL, h = m.place === 'zone' ? numOf(v.h, 192) : CELL;
+      const z: SimZone = { box: { x: cx - w / 2, y: cy - h / 2, w, h } };
+      let any = false;
+      for (const bspec of m.build.behaviors as BehaviorSpec[]) {
+        const def = behaviorDef(bspec.behavior);
+        // resolve a behaviour param: an option-bound value reads the node's option, else the literal, else the behaviour's default
+        const raw = (k: string): ParamValue | number | string | boolean | undefined => {
+          const pv: ParamValue | undefined = bspec.params[k];
+          const fb = def?.params.find((p) => p.key === k)?.def;
+          if (pv && typeof pv === 'object' && 'option' in pv) return v[pv.option] ?? fb;
+          return pv ?? fb;
+        };
+        const g: Getters = {
+          num: (k, d = 0) => { const r = raw(k); return typeof r === 'number' && Number.isFinite(r) ? r : d; },
+          bool: (k) => raw(k) === true,
+          str: (k, d = '') => { const r = raw(k); return typeof r === 'string' ? r : d; },
+        };
+        if (applyEffect(z, bspec.behavior, cx, cy, g)) any = true;
+      }
+      if (any) out.push(z);
+    }
+  }
+  return out;
+}
 
 /** The end gate's box: the game's own (END_BOX, a flat plate on the floor of its cell). */
 export const END_HALF_WIDTH = END_BOX.w / 2;
@@ -60,7 +149,7 @@ export function buildWorld(map: AmpMap): World {
   const b = mapBounds(map);
   const deathY = b ? (b.y0 - 12) * CELL : -100 * CELL;
   return {
-    hazards, end, deathY, platforms,
+    hazards, end, deathY, platforms, zones: buildZones(map),
     solidHits(x, y, w, h) {
       const x0 = Math.floor(x / CELL), x1 = Math.floor((x + w - 1e-6) / CELL), y0 = Math.floor(y / CELL), y1 = Math.floor((y + h - 1e-6) / CELL);
       for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (solidAt(map, cx, cy)) return true;

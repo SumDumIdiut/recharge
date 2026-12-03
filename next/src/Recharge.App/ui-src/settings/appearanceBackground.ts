@@ -53,9 +53,9 @@ export function backgroundSection(): { nodes: HTMLElement[]; dispose: () => void
   const gridHost = h('div', { className: 'bg-grid' });
   const settingsHost = h('div', { className: 'bg-settings' });
   const listHost = h('div', { className: 'bg-list' });
-  const mainPanel = panel('Background', h('p', { className: 'setting-hint', text: 'A picture, a video or a playlist behind the whole app.' }), gridHost, note, settingsHost);
+  const mainPanel = panel({ title: 'Background', icon: 'backgrounds' }, h('p', { className: 'setting-hint', text: 'A picture, a video or a playlist behind the whole app.' }), gridHost, note, settingsHost);
   mainPanel.classList.add('bg-panel');
-  const listPanel = panel('Your playlists', listHost);
+  const listPanel = panel({ title: 'Your playlists', icon: 'folder' }, listHost);
   listPanel.classList.add('bg-panel');
 
   async function show(): Promise<string | null> {

@@ -399,6 +399,9 @@ export function buildDetail(item: Item, options: DetailOptions = {}): Detail {
   if (item.author) {
     head.appendChild(h('p', { className: 'detail-by' }, 'by ', authorName(item.author, item.color)));
   }
+  if (item.credits) {
+    head.appendChild(h('p', { className: 'detail-credits dim', text: 'with ' + item.credits }));
+  }
   const badge = statusBadge(item);
   if (badge) head.appendChild(badge);
   info.appendChild(head);

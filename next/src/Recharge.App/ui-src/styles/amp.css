@@ -28,9 +28,14 @@
 .amp-side { width: 232px; flex: none; overflow-y: auto; padding: 8px 10px; background: var(--surface-nav); border-left: 1px solid var(--line); }
 .amp-group { margin: 10px 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-dim); }
 .amp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.amp-brush { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 10px; }
+.amp-brush { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 10px; }
 .amp-brush:hover { border-color: var(--line-hi); }
 .amp-brush.is-active { border-color: var(--green); box-shadow: inset 0 0 0 1px var(--green-dim); }
+.amp-brush-acts { position: absolute; top: 1px; right: 1px; display: none; gap: 1px; }
+.amp-brush:hover .amp-brush-acts { display: flex; }
+.amp-brush-act { width: 14px; height: 14px; line-height: 13px; text-align: center; border-radius: 3px; background: var(--surface-1); border: 1px solid var(--line); color: var(--text-dim); font-size: 10px; cursor: pointer; }
+.amp-brush-act:hover { color: var(--text); border-color: var(--line-hi); }
+.amp-brush-del:hover { color: var(--red, #ff6b6b); border-color: var(--red, #ff6b6b); }
 .amp-thumb { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 3px; }
 .amp-brush-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .amp-options, .amp-rules { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -63,8 +68,11 @@ select.amp-wide { margin-top: 0; }
 .amp-props, .amp-layers, .amp-bgpanel, .amp-rules { margin-bottom: 12px; }
 
 /* Node creator */
-.amp-new-node { width: 100%; margin: 8px 0; padding: 8px; border: 1px dashed var(--line-hi); border-radius: var(--radius-sm); background: transparent; color: var(--green); cursor: pointer; font-size: 13px; }
+.amp-node-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.amp-new-node { flex: 1 1 100%; padding: 8px; border: 1px dashed var(--line-hi); border-radius: var(--radius-sm); background: transparent; color: var(--green); cursor: pointer; font-size: 13px; }
 .amp-new-node:hover { border-color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.amp-node-io { flex: 1 1 0; padding: 7px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 12px; }
+.amp-node-io:hover { border-color: var(--green); color: var(--green); }
 .node-creator { display: flex; flex-direction: column; gap: 10px; min-width: 440px; max-width: 540px; }
 .node-creator .settings-input, .node-creator select { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 5px 7px; font-size: 13px; min-width: 0; }
 .node-field { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 10px; }

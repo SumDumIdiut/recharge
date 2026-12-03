@@ -17,7 +17,7 @@ def({
 
 // A region of reduced gravity while the player is inside.
 def({
-  id: 'low-gravity', label: 'Low-gravity zone', category: 'Custom', icon: '☁', place: 'zone',
+  id: 'low-gravity', label: 'Gravity', category: 'Custom', icon: '☁', place: 'zone',
   options: [{ key: 'gravity', label: 'Gravity', type: 'number', min: 0, max: 5, step: 0.1, unit: 'x', default: 0.4 }],
   appearance: [{ zone: true, glyph: '☁', color: '#9ad0ff' }],
   build: { collider: { shape: 'box', trigger: true }, behaviors: [{ behavior: 'scaleStats', event: 'enter', params: { gravity: { option: 'gravity' } } }] },

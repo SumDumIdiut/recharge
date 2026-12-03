@@ -28,7 +28,7 @@ export function accountSection(): Section {
   const off = onSession(paint);
   const desktop = switchControl('Desktop notifications for messages', desktopNotifyEnabled(), (on) => { setDesktopNotify(on); setSwitch(desktop, on); });
   return {
-    node: panel('Account', row('Account', 'Your Recharge hub account.', who), links,
+    node: panel({ title: 'Account', icon: 'user' }, row('Account', 'Your Recharge hub account.', who), links,
       row('Desktop notifications for messages', 'Also show a system notification for new messages while Recharge is in the background.', desktop)),
     dispose: off,
   };

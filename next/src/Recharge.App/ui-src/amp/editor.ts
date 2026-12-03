@@ -26,7 +26,7 @@ export class AmpEditor {
   map: AmpMap;
   readonly camera = new Camera();
   readonly history = new History();
-  readonly state: EditorState = { content: 'blocks', brush: 'plate', size: 1, draft: 'plate', layer: 'main', selection: null };
+  readonly state: EditorState = { content: 'blocks', brush: 'plate', size: 1, draft: 'plate', layer: 'main', selection: null, multi: [] };
   /** The background shown behind the map (kept in the map file, a view aid: the game plays the level's own). */
   get backdrop(): BackdropId { return this.map.backdrop; }
   set backdrop(id: BackdropId) { this.map.backdrop = id; this.redraw(); this.onChange(); this.onState(); }
@@ -67,7 +67,7 @@ export class AmpEditor {
       setBrush: (content, brush, value) => this.setBrush(content, brush, value),
       setTool: (id) => this.setTool(id),
       layerFor: (content) => this.layerFor(content),
-      select: (sel) => { this.state.selection = sel; this.onState(); },
+      select: (sel) => { this.state.selection = sel; this.state.multi = []; this.onState(); },
       setLayer: (id) => this.setLayer(id),
     };
     this.unlisten.push(onBackdropLoaded(() => this.redraw()), onDecoLoaded(() => this.redraw()), onMossLoaded(() => this.redraw()), onVineLoaded(() => this.redraw()), onCourseArtLoaded(() => this.redraw()));
@@ -200,12 +200,20 @@ export class AmpEditor {
 
   deleteSelection(): void {
     const sel = this.selected();
-    if (!sel) return;
+    const extra = this.state.multi ?? [];
+    if (!sel && !extra.length) return;
     this.history.begin();
-    this.edit(sel.layer, sel.key, undefined);
-    sel.content.cleanup?.(this.map, (l, k, v) => this.edit(l, k, v));
+    if (sel) { this.edit(sel.layer, sel.key, undefined); sel.content.cleanup?.(this.map, (l, k, v) => this.edit(l, k, v)); }
+    // the rest of a box-selection: each dropped with its content's cleanup, skipping the primary (already gone)
+    for (const m of extra) {
+      if (sel && m.layer === sel.layer && m.key === sel.key) continue;
+      if (this.map.get(m.layer, m.key) === undefined) continue;
+      this.edit(m.layer, m.key, undefined);
+      contentOfLayer(m.layer)?.cleanup?.(this.map, (l, k, v) => this.edit(l, k, v));
+    }
     this.history.end();
     this.state.selection = null;
+    this.state.multi = [];
     this.redraw();
     this.onState();
   }

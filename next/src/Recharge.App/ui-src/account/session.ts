@@ -4,6 +4,8 @@ import { call } from '../bridge.js';
 export interface Me {
   username: string;
   admin: boolean;
+  /** A moderator can moderate forum content (delete/close/pin posts, delete replies/comments). Admins are moderators too. */
+  moderator: boolean;
   avatar_url?: string | null;
   name_color?: string | null;
   frame?: string;
@@ -38,7 +40,12 @@ function set(me: Me | null): void {
 function asMe(value: unknown): Me | null {
   const v = value as Partial<Me> | null;
   if (!v || typeof v.username !== 'string' || !v.username) return null;
-  return { ...(v as Me), admin: v.admin === true };
+  return { ...(v as Me), admin: v.admin === true, moderator: v.moderator === true || v.admin === true };
+}
+
+/** Whether the signed-in user can moderate community content (a moderator or an admin). */
+export function canModerate(): boolean {
+  return current?.moderator === true;
 }
 
 /** Subscribe to sign-in and sign-out. Returns the unsubscribe function. */

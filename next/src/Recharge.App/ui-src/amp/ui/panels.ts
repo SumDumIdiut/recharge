@@ -10,7 +10,11 @@ import { parseCourseKey } from '../content/coursedata.js';
 import type { AmpEditor } from '../editor.js';
 import { TOOLS, TOOL_GROUPS } from '../tools/index.js';
 import { openNodeCreator } from '../nodes/creator.js';
+import { addCustomNode, customNodes, isCustomNode, nodeById, removeCustomNode } from '../nodes/registry.js';
+import { parseNodesFile, serializeNodesFile } from '../nodes/io.js';
 import { h } from '../../dom.js';
+import { toast } from '../../components/toast.js';
+import { modal } from '../../components/modal.js';
 import { autotilePick, resolveCell, tileSet } from '../tiling.js';
 import { drawResolved } from '../tileart.js';
 import { BACKDROPS } from '../backdrop.js';
@@ -194,6 +198,7 @@ export function brushPicker(editor: AmpEditor, atlas: Atlas): Panel {
         for (const b of glist) {
           const node = h('button', { className: 'amp-brush', attrs: { type: 'button', title: b.label } }, thumbCanvas(atlas, b), h('span', { className: 'amp-brush-name', text: b.label }));
           node.addEventListener('click', () => editor.setBrush(c.id, b.id));
+          if (c.id === 'nodes' && isCustomNode(b.id)) node.appendChild(customNodeControls(b.id, renderBrushes));
           items.push({ content: c.id, brush: b, node });
           grid.appendChild(node);
         }
@@ -206,7 +211,11 @@ export function brushPicker(editor: AmpEditor, atlas: Atlas): Panel {
   el.appendChild(list);
   const newNode = h('button', { className: 'amp-new-node', attrs: { type: 'button', title: 'Create a custom node from behaviours' }, text: '+ New node' });
   newNode.addEventListener('click', () => openNodeCreator(() => renderBrushes()));
-  el.appendChild(newNode);
+  const importNode = h('button', { className: 'amp-node-io', attrs: { type: 'button', title: 'Load custom nodes from a shared .json node file' }, text: 'Import' });
+  importNode.addEventListener('click', () => importNodeFile(() => renderBrushes()));
+  const exportNode = h('button', { className: 'amp-node-io', attrs: { type: 'button', title: 'Save this browser\'s custom nodes to a shareable .json file' }, text: 'Export' });
+  exportNode.addEventListener('click', () => exportNodeFile());
+  el.appendChild(h('div', { className: 'amp-node-actions' }, newNode, importNode, exportNode));
   const options = h('div', { className: 'amp-options' });
   const sizeLabel = h('span', { className: 'amp-opt', text: '' });
   const size = h('div', { className: 'amp-row' }, h('span', { text: 'Brush size' }));
@@ -230,6 +239,61 @@ export function brushPicker(editor: AmpEditor, atlas: Atlas): Panel {
       sizeLabel.textContent = editor.state.size + '×' + editor.state.size;
     },
   };
+}
+
+/** The edit / delete affordances shown on a custom node's brush tile. `rebuild` re-renders the picker. */
+function customNodeControls(id: string, rebuild: () => void): HTMLElement {
+  const stop = (fn: () => void) => (e: Event) => { e.stopPropagation(); e.preventDefault(); fn(); };
+  const edit = h('span', { className: 'amp-brush-act', attrs: { role: 'button', title: 'Edit this custom node' }, text: '✎' });
+  edit.addEventListener('click', stop(() => { const m = nodeById(id); if (m) openNodeCreator(rebuild, m); }));
+  const del = h('span', { className: 'amp-brush-act amp-brush-del', attrs: { role: 'button', title: 'Delete this custom node' }, text: '×' });
+  del.addEventListener('click', stop(() => {
+    const m = nodeById(id);
+    modal({
+      title: 'Delete node',
+      body: h('div', { text: `Delete the custom node "${m?.label ?? id}"? Maps that already placed it keep their copy.` }),
+      actions: [
+        { label: 'Delete', kind: 'danger', onClick: () => { removeCustomNode(id); toast('Deleted node', 'info'); rebuild(); return true; } },
+        { label: 'Cancel' },
+      ],
+    });
+  }));
+  return h('span', { className: 'amp-brush-acts' }, edit, del);
+}
+
+/** Save this browser's custom nodes to a downloadable node file. */
+function exportNodeFile(): void {
+  const nodes = customNodes();
+  if (!nodes.length) { toast('No custom nodes to export yet - make one with "+ New node".', 'info'); return; }
+  const blob = new Blob([serializeNodesFile(nodes)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { attrs: { href: url, download: 'recharge-nodes.json' } }) as HTMLAnchorElement;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  toast(`Exported ${nodes.length} custom node${nodes.length === 1 ? '' : 's'}.`, 'success');
+}
+
+/** Pick a node file, validate it, and register every safe node it carries. `onDone` rebuilds the picker. */
+function importNodeFile(onDone: () => void): void {
+  const picker = h('input', { attrs: { type: 'file', accept: '.json,application/json' } }) as HTMLInputElement;
+  picker.style.display = 'none';
+  picker.addEventListener('change', async () => {
+    const file = picker.files?.[0];
+    picker.remove();
+    if (!file) return;
+    let text = '';
+    try { text = await file.text(); } catch { toast('Could not read that file.', 'error'); return; }
+    const { nodes, warnings, fatal } = parseNodesFile(text);
+    if (fatal) { toast(fatal, 'error'); return; }
+    for (const m of nodes) addCustomNode(m);
+    onDone();
+    if (nodes.length) toast(`Imported ${nodes.length} node${nodes.length === 1 ? '' : 's'}.${warnings.length ? ` (${warnings.length} skipped or adjusted)` : ''}`, 'success');
+    else toast(warnings[0] || 'No usable nodes in that file.', 'error');
+  }, { once: true });
+  document.body.appendChild(picker);
+  picker.click();
 }
 
 /** Player abilities of the map: the fields the game reads (`player`) and the playtest honours. */

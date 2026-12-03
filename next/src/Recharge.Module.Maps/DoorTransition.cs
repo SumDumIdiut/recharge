@@ -361,6 +361,11 @@ internal class DoorTransition : MonoBehaviour
         {
             var a = t != null ? t.anim : null;
             if (a == null || !a.isActiveAndEnabled) continue;
+            // SceneTransitionObject.Start queued "StartScene" when the scene began. Jumping to the end of the opening
+            // leaves that trigger unspent, and the controller would spend it later by running the whole
+            // shut-then-open "gate" again over the live game: the doors closing a second time.
+            foreach (var parameter in a.parameters)
+                if (parameter.type == AnimatorControllerParameterType.Trigger) a.ResetTrigger(parameter.nameHash);
             var open = Animator.StringToHash("gate");
             var state = a.HasState(0, open) ? open : a.GetCurrentAnimatorStateInfo(0).fullPathHash;
             a.Play(state, 0, 1f);
