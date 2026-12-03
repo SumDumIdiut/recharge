@@ -190,6 +190,9 @@ internal class MapManager : MonoBehaviour
             if (SaveSlots.Active?.RuntimeMap == mapId) SaveSlots.Active.CanCommit = true;
             MapEvents.Loaded(w);
             Debug.Log("[RechargeMaps] loaded " + (w.Overlay ? "overlay" : "custom") + " map '" + mapId + "' (" + built + "/" + w.Group.Objects.Count + " objects)" + (newGame ? " as a new game" : ""));
+            // Dev tool: when the export flag is present (custom map = pristine base tilemaps), dump the base
+            // level for the editor's overlay backdrop. No-op without the flag.
+            BaseLevelExport.MaybeRun(w);
         }
         catch (Exception e)
         {

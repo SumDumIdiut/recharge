@@ -19,6 +19,7 @@ import { parseKey, type Cell } from './core/types.js';
 import { mapBounds } from './model.js';
 import { Playtest } from './sim/playtest.js';
 import { ChunkCache, drawBackground, drawCourse, drawGrid, drawLive, highlightCells } from './render.js';
+import { loadBaseLevel, isOverlayMap } from './baseLevel.js';
 import { TOOLS, toolById } from './tools/index.js';
 import type { EditorState, PointerInfo, Tool, ToolApi } from './tools/types.js';
 
@@ -41,6 +42,9 @@ export class AmpEditor {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private cache: ChunkCache;
+  // For overlay maps: the base-game level drawn dimmed behind the edits (null until loaded / non-overlay).
+  private baseMap: AmpMap | null = null;
+  private baseCache: ChunkCache | null = null;
   private atlas: Atlas;
   private frame = 0;
   private pressed = false;
@@ -76,6 +80,22 @@ export class AmpEditor {
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas);
     this.resize();
+    this.loadBaseBackdrop();
+  }
+
+  /** An overlay map edits the real game level; load that level once as a dimmed, read-only backdrop. */
+  private loadBaseBackdrop(): void {
+    this.baseMap = null;
+    this.baseCache = null;
+    if (!isOverlayMap(this.map)) return;
+    const forMap = this.map;
+    void loadBaseLevel().then((base) => {
+      // Ignore a late load if the user has since opened a different (or non-overlay) map.
+      if (!base || this.map !== forMap || !isOverlayMap(this.map)) return;
+      this.baseMap = base;
+      this.baseCache = new ChunkCache(base, this.atlas);
+      this.redraw();
+    });
   }
 
   private makePlaytest(): Playtest {
@@ -92,6 +112,7 @@ export class AmpEditor {
     this.history.clear();
     this.playtest.stop();
     this.playtest = this.makePlaytest();
+    this.loadBaseBackdrop();
     this.redraw();
     this.onState();
   }
@@ -376,6 +397,15 @@ export class AmpEditor {
     const env = { ctx, atlas: this.atlas };
     const at = (x: number, y: number): [number, number] => cam.toScreen(x * 32, (y + 1) * 32);
     const skip = this.playtest.active ? (c: { id: string }): boolean => c.id === 'movers' : undefined;
+    // Overlay maps: the real game level, dimmed and non-editable, so the edits (erase/clone/hide) have context.
+    if (this.baseCache && this.baseMap) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      drawLive(env, this.baseMap, at, 32 * cam.zoom, 'under', cam.visible());
+      this.baseCache.draw(ctx, cam);
+      drawLive(env, this.baseMap, at, 32 * cam.zoom, 'over', cam.visible());
+      ctx.restore();
+    }
     drawLive(env, this.map, at, 32 * cam.zoom, 'under', cam.visible(), skip);
     this.cache.draw(ctx, cam);
     drawLive(env, this.map, at, 32 * cam.zoom, 'over', cam.visible(), skip);
