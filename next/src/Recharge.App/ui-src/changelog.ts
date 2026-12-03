@@ -99,15 +99,17 @@ export async function initChangelog(): Promise<void> {
   // Mark it seen before opening: closing, Esc, backdrop click or a reload must never reshow this update.
   writeSeenBuild(build);
 
-  // The title is cosmetic only; the version string does not change between beta builds.
+  // The display version is constant across beta builds, so the build number is what actually
+  // identifies this update — show both (e.g. "What's new in v0.1.2 (build 90)").
   let version = '';
   try {
     version = ((await call<AppInfo>('app.info')).version || '').trim();
   } catch {
     /* The popup still works without a display version. */
   }
+  const label = version ? 'v' + version + ' (build ' + build + ')' : 'build ' + build;
   modal({
-    title: version ? "What's new in v" + version : "What's new",
+    title: "What's new in " + label,
     body: notesBody(notes),
     actions: [{ label: 'Close', kind: 'primary' }],
   });
