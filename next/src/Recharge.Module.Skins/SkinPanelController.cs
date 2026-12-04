@@ -60,7 +60,14 @@ namespace Recharge.Module.Skins
                 if (panel == null) return;
                 _panel = panel;
 
-                if (!_built)
+                // The pause menu - and the rows parented to it - is rebuilt on
+                // scene loads, so the panel AddPanelRow hands back is often a
+                // fresh, empty clone. Rebuild our content whenever this panel is
+                // missing it: a one-time _built flag left every later scene's
+                // panel empty, so no skins showed after the first scene. Mirrors
+                // Net's HostPanelController, which checks the live hierarchy each
+                // scene rather than a latched bool.
+                if (panel.transform.Find("SkinRow0") == null)
                 {
                     _font = FindFont(panel);
                     _built = Build(panel);
@@ -96,6 +103,10 @@ namespace Recharge.Module.Skins
 
         private bool Build(GameObject panel)
         {
+            // A rebuild runs against a fresh panel; drop the old scene's
+            // (now-destroyed) row references so they are not appended to.
+            _rows.Clear();
+            _rowLabels.Clear();
             var root = panel.transform;
             // Pull the title/close in to match this smaller panel (the default
             // places them at +/-300, i.e. for a ~600-tall panel, which left the
