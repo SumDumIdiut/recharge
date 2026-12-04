@@ -106,6 +106,7 @@ export function triggerJson(t: Trigger, x: number, y: number): Json {
   if (k === 'media') Object.assign(o, t.music ? { music: t.music } : {}, t.background ? { background: t.background === 'level' ? 'level' : { image: t.background.image, parallax: t.background.parallax ?? 0.8, scale: t.background.scale ?? 1 } } : {});
   if (k === 'background') Object.assign(o, t.background ? { background: t.background === 'level' ? 'level' : { image: t.background.image, parallax: t.background.parallax ?? 0.8, scale: t.background.scale ?? 1 } } : {});
   if (GROUP_KINDS.has(k)) o.group = t.group || '';
+  else if (t.group) o.group = t.group; // a zone's own group membership (so it can be shown / hidden / toggled)
   if (k === 'move') Object.assign(o, { dx: t.dx || 0, dy: t.dy || 0, time: t.time ?? 1, ...(t.back ? { back: true } : {}) });
   if (MARKER_KINDS.has(k)) Object.assign(o, { tx: Math.round(x + (t.tx || 0)), ty: Math.round(y + (t.ty || 0)) });
   if (k === 'zoom') o.size = t.size || 1;
@@ -134,7 +135,9 @@ export const triggers: ContentType = {
   id: 'triggers',
   label: 'Triggers',
   layer: TRIGGERS,
-  roles: ['main'],
+  // A zone can live in any layer so it can be filed behind background or in front of foreground
+  // objects; it saves as the same flat `trigger` object regardless of layer (the game ignores it).
+  roles: ['back', 'main', 'front'],
   exclusive: false,
   live: true,
   /** A zone is erased (and picked) anywhere its rectangle covers, by its anchor cell. */
@@ -187,6 +190,8 @@ export const triggers: ContentType = {
       }
     }
     if (GROUP_KINDS.has(k)) out.push({ ...textOption('group', 'Group', '1', { hint: 'The group id of the things it acts on (give things the same id with their Group option).' }), get: (v) => norm(v).group ?? '' });
+    // Any other zone can itself belong to a group, so a show / hide / toggle trigger can switch the zone on and off.
+    else out.push({ ...textOption('group', 'In group', '', { hint: 'This zone belongs to this group; a show / hide / toggle trigger can switch it on and off. Leave blank for none.' }), get: (v) => norm(v).group ?? '', set: (v, x) => { const { group: _g, ...rest } = norm(v); return String(x) ? { ...rest, group: String(x) } : rest; } });
     if (k === 'move') {
       out.push(num('dx', 'Move right', 0, { min: -9999, max: 9999, step: 16, unit: 'units' }), num('dy', 'Move up', 256, { min: -9999, max: 9999, step: 16, unit: 'units' }));
       out.push(num('time', 'Seconds', 1, { min: 0, max: 600, step: 0.1, unit: 's' }), boolOption('back', 'Back on leaving', false));

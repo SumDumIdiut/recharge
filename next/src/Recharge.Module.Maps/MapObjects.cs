@@ -419,6 +419,9 @@ internal static class MapObjects
         var trigLayer = w.RealTilemap("Spikes");
         if (trigLayer != null) go.layer = trigLayer.gameObject.layer;
         AddTriggerSprite(go, kind, bw, bh);
+        // A zone can belong to a group too, so a show / hide / toggle trigger can switch it on and off. For the
+        // group-acting kinds, "group" is instead the target they act on, so they are not members themselves.
+        if (kind != "show" && kind != "hide" && kind != "toggle" && kind != "move") MapGroups.Add(w, obj, go);
         if (kind == "media" || kind == "background")
         {
             var media = go.AddComponent<MapMediaTrigger>();
