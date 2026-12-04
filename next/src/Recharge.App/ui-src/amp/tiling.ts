@@ -80,8 +80,9 @@ export const TILESETS: TileSet[] = [
   { id: 'assetdarkfloor', label: 'Asset dark floor', family: 'Asset_Sheet_', tilemap: 'ground', join: 'asset-darkfloor', plate: assetPlate(189, 207, 223, 235) },
   { id: 'blueplate', label: 'Blue plate', family: 'Asset_Sheet_', tilemap: 'blueBlocks', join: 'asset-blue', plate: assetPlate(229, 244, 256, 220) },
   { id: 'bluefloor', label: 'Blue floor plate', family: 'Asset_Sheet_', tilemap: 'blueBlocks', join: 'asset-bluefloor', plate: assetPlate(180, 196, 214, 220) },
-  { id: 'orangeplate', label: 'Orange plate', family: 'Asset_Sheet_', tilemap: 'orangeBlocks', join: 'asset-orange', plate: assetPlate(232, 247, 259, 203) },
-  { id: 'orangefloor', label: 'Orange floor plate', family: 'Asset_Sheet_', tilemap: 'orangeBlocks', join: 'asset-orangefloor', plate: assetPlate(183, 200, 217, 203) },
+  // No orange Asset-sheet plates: unlike blueBlocks, the orangeBlocks tilemap has no Asset_Sheet tiles in its palette
+  // (the base level never places them), so in-game every orange Asset-plate tile resolves to the checker placeholder.
+  // The working orange blocks are the `orange` set above (orange_ground_tileset, panel). Verified in-game 2026-12-04.
   // Background (walk-through) sheets, painted on the Background tilemap.
   { id: 'bgwall', label: 'Background wall', family: 'TILE V2 Tileset_', tilemap: 'Background', plate: PLATE3 },
   { id: 'bgfloor', label: 'Background floor', family: 'FLOOR V2 Tileset_', tilemap: 'Background', plate: PLATE3_RAIL },
