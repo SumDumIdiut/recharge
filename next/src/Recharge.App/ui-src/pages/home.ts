@@ -233,6 +233,13 @@ export const homePage: PageModule = {
     support.appendChild(paypalBtn);
     page.content.appendChild(support);
 
+    // A faint whisper: the start of the bean (an in-app easter-egg hunt, entirely inside the app).
+    // Subtle on purpose; the 🫘 hints the name to type. See ui-src/bean.ts for the whole trail.
+    page.content.appendChild(h('p', {
+      className: 'home-bean-whisper',
+      text: '\u{1FAD8} the oldest trees still whisper a name here. if you know it, speak it — just type it, anywhere.',
+      attrs: { 'aria-hidden': 'true', style: 'margin:30px 0 4px;text-align:center;font-style:italic;font-size:12px;opacity:.3' },
+    }));
 
     el.appendChild(page);
     const token = ++generation;
