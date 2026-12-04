@@ -20,10 +20,11 @@ export function brushSize(api: ToolApi): number {
   return api.state.content === 'blocks' ? api.state.size : 1;
 }
 
-/** Empty a cell in every visible, unlocked layer. */
+/** Empty a cell in the active layer (so erasing respects the layer you are on, like painting does). Hidden or locked: nothing. */
 export function clearCell(api: ToolApi, x: number, y: number): void {
   const key = cellKey(x, y);
-  for (const layer of api.map.layerDefs) {
+  const active = api.map.layerDefs.find((l) => l.id === api.state.layer);
+  for (const layer of active ? [active] : []) {
     if (!layer.visible || layer.locked) continue;
     for (const c of CONTENT) {
       if (c.layer === COURSE) continue;
@@ -159,7 +160,7 @@ export function occupiedCells(api: ToolApi): Cell[] {
 export function topAt(api: ToolApi, x: number, y: number, bigToo = true): { layer: string; key: string; value: unknown; content: string } | null {
   for (let i = api.map.layerDefs.length - 1; i >= 0; i--) {
     const layer = api.map.layerDefs[i];
-    if (!layer.visible) continue;
+    if (!layer.visible || layer.locked) continue; // a locked layer's things can't be selected, picked or moved
     for (let j = CONTENT.length - 1; j >= 0; j--) {
       const c = CONTENT[j];
       if (c.layer === COURSE || (c.cellOf && !bigToo)) continue;
