@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using Recharge.Core.Json;
 
@@ -32,11 +33,51 @@ namespace Recharge.Loader.Core.Skins
         public const string HubMetaFile = ".recharge-hub-meta.json";
 
         private static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg" };
+        // Krita (.kra) and OpenRaster (.ora) are accepted for the player sheet only
+        // (they carry a flattened "mergedimage.png" we extract) - not for the small
+        // dash/double-jump indicator images, which the overlay loads as raw PNG/JPEG.
+        private static readonly string[] PlayerImageExtensions = { ".png", ".jpg", ".jpeg", ".kra", ".ora" };
         private static readonly string[] DashNames = { "dash" };
         private static readonly string[] DoubleJumpNames = { "doublejump", "double-jump", "double_jump", "jump" };
 
         private static bool IsImage(string path) =>
             ImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+        private static bool IsPlayerImage(string path) =>
+            PlayerImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The decodable PNG/JPEG bytes for a player image. Krita (.kra) and
+        /// OpenRaster (.ora) files are ZIP archives holding a flattened
+        /// "mergedimage.png" preview, which is pulled out here so an artist can
+        /// drop their working file straight into a skin folder. Other formats are
+        /// returned unchanged.
+        /// </summary>
+        public static byte[] ReadPlayerImageBytes(string path)
+        {
+            var ext = Path.GetExtension(path);
+            if (ext.Equals(".kra", StringComparison.OrdinalIgnoreCase) ||
+                ext.Equals(".ora", StringComparison.OrdinalIgnoreCase))
+            {
+                using (var fs = File.OpenRead(path))
+                using (var zip = new ZipArchive(fs, ZipArchiveMode.Read))
+                {
+                    var entry = zip.GetEntry("mergedimage.png")
+                        ?? zip.Entries.FirstOrDefault(e =>
+                            e.Name.Equals("mergedimage.png", StringComparison.OrdinalIgnoreCase));
+                    if (entry == null)
+                        throw new InvalidDataException(
+                            "'" + Path.GetFileName(path) + "' has no mergedimage.png inside - export a flattened PNG instead");
+                    using (var s = entry.Open())
+                    using (var ms = new MemoryStream())
+                    {
+                        s.CopyTo(ms);
+                        return ms.ToArray();
+                    }
+                }
+            }
+            return File.ReadAllBytes(path);
+        }
 
         private static string[] NamesFor(IndicatorKind kind) => kind == IndicatorKind.Dash ? DashNames : DoubleJumpNames;
 
@@ -48,7 +89,7 @@ namespace Recharge.Loader.Core.Skins
 
         public static string? FindPlayerImage(string folder) =>
             Directory.EnumerateFiles(folder).OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault(f => IsImage(f) && !IsIndicatorImage(f));
+                .FirstOrDefault(f => IsPlayerImage(f) && !IsIndicatorImage(f));
 
         public static string? FindIndicatorImage(string folder, IndicatorKind kind)
         {

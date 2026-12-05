@@ -171,7 +171,7 @@ namespace Recharge.Module.Skins
             try
             {
                 folders = SkinFiles.List(_skinsDir,
-                    skipped => _host.LogWarning($"[CustomSkins] '{skipped}' has no image file (png/jpg/jpeg) in it - skipping"));
+                    skipped => _host.LogWarning($"[CustomSkins] '{skipped}' has no image file (png/jpg/jpeg/kra/ora) in it - skipping"));
             }
             catch (System.Exception e)
             {
@@ -189,7 +189,7 @@ namespace Recharge.Module.Skins
                 }
                 try
                 {
-                    var bytes = File.ReadAllBytes(skin.ImagePath);
+                    var bytes = SkinFiles.ReadPlayerImageBytes(skin.ImagePath);
                     _skins.Add((skin.FolderName, bytes, null));
                 }
                 catch (System.Exception e)
@@ -215,7 +215,13 @@ namespace Recharge.Module.Skins
             if (runtime != null) return runtime;
 
             EnsureLayoutComputing();
-            if (_layoutState == LayoutState.Computing) return null;
+            // Wait while the player's grid layout is still being computed (or is
+            // being retried after a transient miss during a scene load). Building
+            // a runtime now would permanently cache the skin as a giant flat sheet
+            // (the whole 2324x1550 template at 100ppu) - the "every skin is a huge
+            // magenta-lined sprite / invisible" bug. Only build once the layout is
+            // Ready, or once we've genuinely given up (Failed) after many retries.
+            if (_layoutState != LayoutState.Ready && _layoutState != LayoutState.Failed) return null;
 
             runtime = new SkinRuntime();
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
@@ -263,23 +269,67 @@ namespace Recharge.Module.Skins
         private enum LayoutState { NotStarted, Computing, Ready, Failed }
         private LayoutState _layoutState = LayoutState.NotStarted;
 
+        // The player's animator/controller isn't always wired up the instant we
+        // first find the Sprite child - scene loads (especially the base-game
+        // save path on Proton) race it, so ComputeLayoutCoroutine returns null,
+        // or even throws partway and never reports back. The old code latched
+        // Failed on the first miss, which made EVERY skin fall back to the whole
+        // 2324x1550 flat sheet for the rest of the session - centred on the
+        // player it reads as a stray magenta gutter line / invisible player.
+        // Instead, retry a bounded number of times, and treat a Computing attempt
+        // that never completes (a thrown coroutine) as a miss too.
+        private int _layoutAttempts;
+        private int _nextLayoutAttemptFrame;
+        private int _computingSinceFrame;
+        private const int MaxLayoutAttempts = 40;
+        private const int LayoutRetryFrames = 30;
+        private const int LayoutComputeTimeoutFrames = 120;
+
         private void EnsureLayoutComputing()
         {
-            if (_layoutState != LayoutState.NotStarted) return;
+            switch (_layoutState)
+            {
+                case LayoutState.Ready:
+                case LayoutState.Failed:
+                    return;
+                case LayoutState.Computing:
+                    // Still working, or the coroutine died mid-compute without
+                    // reporting back. Only relaunch once it has clearly overrun.
+                    if (Time.frameCount - _computingSinceFrame < LayoutComputeTimeoutFrames) return;
+                    break;
+                default: // NotStarted
+                    if (Time.frameCount < _nextLayoutAttemptFrame) return;
+                    break;
+            }
+
             if (!EnsurePlayer()) return;
+
+            if (_layoutAttempts >= MaxLayoutAttempts)
+            {
+                _layoutState = LayoutState.Failed;
+                _host.LogWarning("[CustomSkins] couldn't compute the player grid layout after " + _layoutAttempts + " tries - skins will show unscaled");
+                return;
+            }
+
+            _layoutAttempts++;
             _layoutState = LayoutState.Computing;
+            _computingSinceFrame = Time.frameCount;
             StartCoroutine(TemplateGrid.ComputeLayoutCoroutine(_spriteRenderer.gameObject, _host, OnLayoutComputed));
         }
 
         private void OnLayoutComputed(SkinGridLayout? layout)
         {
-            _canonicalLayout = layout;
             if (!layout.HasValue)
             {
-                _layoutState = LayoutState.Failed;
+                // Transient miss (player not fully initialized yet): go back to
+                // NotStarted so EnsureLayoutComputing retries shortly rather than
+                // latching every skin to the flat fallback.
+                _layoutState = LayoutState.NotStarted;
+                _nextLayoutAttemptFrame = Time.frameCount + LayoutRetryFrames;
                 return;
             }
 
+            _canonicalLayout = layout;
             _vanillaSpriteEntries = new Dictionary<Sprite, List<(int, int)>>();
             for (int r = 0; r < layout.Value.RowFrameSprites.Count; r++)
             {
