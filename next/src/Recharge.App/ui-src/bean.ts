@@ -11,6 +11,12 @@
  */
 import { h } from './dom.js';
 import { modal } from './components/modal.js';
+import { currentUser } from './account/session.js';
+
+interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
 
 // ---- set these before shipping the hunt -------------------------------------------------------------
 // Where the finder claims the prize. Keep it to a public handle (never an email). Shown in plain text.
@@ -22,7 +28,49 @@ const REWARD = 'a free feature — whatever you ask for';
 // The spot the whole puzzle resolves to (THREE ONE FOUR BY ONE FIVE NINE), and how close a click must land.
 const COORDS = { x: 314, y: 159 };
 const TOLERANCE = 18; // px; a ~36px target, small enough that random clicking will not find it
+// Once found, this is remembered for good (the ISO time of the find). The hidden spot then becomes a
+// visible button that reopens the whole tale and names who brought the bean back.
+const FOUND_KEY = 'recharge:beanFound';
 // -----------------------------------------------------------------------------------------------------
+
+// The whole tale, told plainly (no riddles, no cipher) for the finder to keep.
+const FULL_STORY: string[] = [
+  'A while ago, we could still hear a bean. A happy bean — one that wanted only to make others laugh. A friendly bean, that longed to be heard.',
+  'One day it wanted to see the world. It set out to make something nice, somewhere it could entertain others — and for that it went on a long journey, far away. Farther than the oldest trees have ever grown, past the edge of every map.',
+  'Then it fell silent. Only a whisper among the most ancient trees that still remember it remained. They tell its story to the younger ones, the ones who never heard it — and they all wait, hoping that someday, some year, the bean may return.',
+  'You walked the whole trail and woke it. The bean is awake, and it is laughing.',
+];
+
+function browserStore(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** The ISO time the bean was found, or null if it has not been. */
+export function readFound(store?: StorageLike | null): string | null {
+  try {
+    const target = store === undefined ? browserStore() : store;
+    return (target && target.getItem(FOUND_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record the find once; the first stamp is kept for good and returned on every later call. */
+export function markFound(now: string, store?: StorageLike | null): string {
+  const target = store === undefined ? browserStore() : store;
+  const existing = readFound(target);
+  if (existing) return existing;
+  try {
+    if (target) target.setItem(FOUND_KEY, now);
+  } catch {
+    /* best effort: the trophy still shows this session */
+  }
+  return now;
+}
 
 interface Stage {
   /** The word to type to reach this stage. */
@@ -151,9 +199,69 @@ function openStage(s: Stage): void {
   modal({ title: s.title, body });
 }
 
+/** The permanent panel the trophy opens: the whole tale, then who found it and when, then the claim. */
+function storyBody(stamp: string): HTMLElement {
+  const body = h('div', { className: 'bean-story', attrs: { style: 'max-width:56ch;line-height:1.6' } });
+  for (const para of FULL_STORY) {
+    body.appendChild(h('p', { text: para, attrs: { style: 'margin:0 0 13px;font-style:italic;color:var(--text-dim,#b9c2b2)' } }));
+  }
+  body.appendChild(h('hr', { attrs: { style: 'border:0;border-top:1px solid var(--line,#2a2f28);margin:4px 0 14px' } }));
+  const who = currentUser()?.username || 'you';
+  let when = '';
+  try {
+    when = new Date(stamp).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  } catch {
+    when = '';
+  }
+  const found = h('p', { attrs: { style: 'margin:0 0 10px' } });
+  found.appendChild(h('span', { text: 'Found by ' }));
+  found.appendChild(h('strong', { text: who, attrs: { style: 'color:var(--green,#8fd0ff)' } }));
+  found.appendChild(h('span', { text: when ? ' — ' + when + '.' : '.' }));
+  found.appendChild(h('span', { text: ' You are the one who brought the bean back.' }));
+  body.appendChild(found);
+  const claim = h('p', { className: 'dim', attrs: { style: 'margin:0;font-size:13px' } });
+  claim.appendChild(h('span', { text: 'Were you the first? Message ' }));
+  claim.appendChild(h('strong', { text: CONTACT }));
+  claim.appendChild(h('span', { text: ' “' }));
+  claim.appendChild(h('strong', { text: PASSPHRASE, attrs: { style: 'color:var(--green,#8fd0ff)' } }));
+  claim.appendChild(h('span', { text: '” to claim ' + REWARD + '.' }));
+  body.appendChild(claim);
+  return body;
+}
+
+/** Open the keepsake panel (the trophy's click, and every visit after the find). */
+function openStory(): void {
+  const stamp = readFound() || markFound(new Date().toISOString());
+  modal({ title: 'the bean \u{1FAD8}', body: storyBody(stamp) });
+}
+
+let trophyShown = false;
+/** Once found, the once-hidden spot wears a small visible bean button, there for good. */
+function revealTrophy(): void {
+  if (trophyShown || typeof document === 'undefined' || !document.body) return;
+  trophyShown = true;
+  const btn = h('button', {
+    text: '\u{1FAD8}',
+    attrs: {
+      title: 'The bean — you found it',
+      'aria-label': 'The bean — you found it',
+      style:
+        'position:fixed;left:' + (COORDS.x - 16) + 'px;top:' + (COORDS.y - 16) + 'px;' +
+        'width:32px;height:32px;padding:0;display:flex;align-items:center;justify-content:center;' +
+        'font-size:18px;line-height:1;background:transparent;border:0;cursor:pointer;' +
+        'opacity:.4;transition:opacity .15s ease,transform .15s ease;z-index:60;',
+    },
+  });
+  btn.addEventListener('mouseenter', () => { btn.style.opacity = '1'; btn.style.transform = 'scale(1.15)'; });
+  btn.addEventListener('mouseleave', () => { btn.style.opacity = '.4'; btn.style.transform = 'none'; });
+  btn.addEventListener('click', openStory);
+  document.body.appendChild(btn);
+}
+
 function wake(): void {
   if (woke) return;
   woke = true;
+  markFound(new Date().toISOString());
   const body = h('div', { className: 'bean-story', attrs: { style: 'max-width:56ch;line-height:1.6' } });
   body.appendChild(h('p', { text: 'The oldest trees stir for the first time in a long while. You found the exact spot. The bean is awake, and it is laughing.', attrs: { style: 'font-style:italic;margin:0 0 14px;color:var(--text-dim,#b9c2b2)' } }));
   body.appendChild(h('hr', { attrs: { style: 'border:0;border-top:1px solid var(--line,#2a2f28);margin:2px 0 16px' } }));
@@ -168,11 +276,13 @@ function wake(): void {
   claim.appendChild(h('span', { text: '.' }));
   body.appendChild(claim);
   modal({ title: 'the bean returns \u{1FAD8}', body });
+  revealTrophy(); // from now on the spot is a visible button that reopens the tale
 }
 
 /** Listen for the incantation (typed words) and for the click on the hidden spot. */
 export function initBean(): void {
   if (typeof window === 'undefined') return;
+  if (readFound()) revealTrophy(); // already solved: the button stays, for good
   window.addEventListener('keydown', (e) => {
     if (stage >= CHAIN.length) return; // every word whispered
     const t = e.target as HTMLElement | null;
