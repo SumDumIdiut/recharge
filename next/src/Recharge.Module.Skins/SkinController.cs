@@ -39,8 +39,8 @@ namespace Recharge.Module.Skins
         private Dictionary<Sprite, List<(int row, int frame)>> _vanillaSpriteEntries;
 
         private Movement _audioForMovement;
-        private int _audioForIndex = int.MinValue;
-        private int _globalAudioForIndex = int.MinValue;
+        private string _audioForFolder;
+        private string _globalAudioForFolder;
 
         public void Init(IRechargeHost host)
         {
@@ -201,8 +201,6 @@ namespace Recharge.Module.Skins
 
         private string DisplayName(string folderName) =>
             _displayNames.TryGetValue(folderName, out var name) ? name : folderName;
-
-        private string SoundsDir(int index) => Path.Combine(_skinsDir, _skins[index].folderName, "sounds");
 
         // Sheet classification needs the live grid layout, which is computed
         // asynchronously (see EnsureLayoutComputing) to avoid a synchronous
@@ -512,8 +510,8 @@ namespace Recharge.Module.Skins
             if (!EnsurePlayer()) return;
             GlobalAudioApplier.CaptureOriginals();
 
-            bool skinActive = _currentIndex >= 0 && _currentIndex < _skins.Count;
-            if (skinActive)
+            var folder = CurrentFolder;
+            if (folder != null)
             {
                 var runtime = EnsureRuntime(_currentIndex);
                 var sprite = runtime == null ? null : (runtime.IsSheet ? PickSheetSprite(runtime) : runtime.FlatSprite);
@@ -536,20 +534,21 @@ namespace Recharge.Module.Skins
                     if (_spriteRenderer.color != tint) _spriteRenderer.color = tint;
                 }
                 CloneSkinApplier.Apply(this, runtime);
-                IndicatorSkinApplier.Apply(_host, Path.Combine(_skinsDir, _skins[_currentIndex].folderName));
+                var skinDir = Path.Combine(_skinsDir, folder);
+                IndicatorSkinApplier.Apply(_host, skinDir);
 
-                var soundsDir = SoundsDir(_currentIndex);
-                if (_movement != _audioForMovement || _currentIndex != _audioForIndex)
+                var soundsDir = Path.Combine(skinDir, "sounds");
+                if (_movement != _audioForMovement || folder != _audioForFolder)
                 {
                     SkinAudioApplier.Apply(this, _host, _movement, soundsDir);
                     _audioForMovement = _movement;
-                    _audioForIndex = _currentIndex;
+                    _audioForFolder = folder;
                 }
 
-                if (_currentIndex != _globalAudioForIndex)
+                if (folder != _globalAudioForFolder)
                 {
                     GlobalAudioApplier.Apply(this, _host, soundsDir);
-                    _globalAudioForIndex = _currentIndex;
+                    _globalAudioForFolder = folder;
                 }
             }
             else
@@ -559,17 +558,17 @@ namespace Recharge.Module.Skins
                 CloneSkinApplier.RestoreVanilla();
                 IndicatorSkinApplier.RestoreVanilla();
 
-                if (_movement != _audioForMovement || _audioForIndex != -1)
+                if (_movement != _audioForMovement || _audioForFolder != null)
                 {
                     SkinAudioApplier.RestoreVanilla(_movement);
                     _audioForMovement = _movement;
-                    _audioForIndex = -1;
+                    _audioForFolder = null;
                 }
 
-                if (_globalAudioForIndex != -1)
+                if (_globalAudioForFolder != null)
                 {
                     GlobalAudioApplier.RestoreVanilla();
-                    _globalAudioForIndex = -1;
+                    _globalAudioForFolder = null;
                 }
             }
         }
