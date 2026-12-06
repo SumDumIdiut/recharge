@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using Recharge.ModApi;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -31,11 +30,13 @@ namespace Recharge.Module.Skins
         private static Movement _pollTarget;
         private static bool _pollRegistered;
         private static bool _wasPlaying;
+        private static int _selectionVersion;
 
         public static void CaptureOriginals(IRechargeHost host, Movement movement)
         {
             if (_capturedFor != movement)
             {
+                _selectionVersion++;
                 Originals.Clear();
                 ClipCache.Clear();
                 ActiveLayeredClip.Clear();
@@ -60,37 +61,36 @@ namespace Recharge.Module.Skins
         public static void RestoreVanilla(Movement movement)
         {
             if (movement == null || _capturedFor != movement) return;
+            _selectionVersion++;
             foreach (var slot in PlayerSoundSlots.All)
-            {
-                if (Originals.TryGetValue(slot.FieldName, out var original))
-                    Reflect.SetField(movement, slot.FieldName, original);
-            }
-            ActiveLayeredClip.Clear();
+                RestoreSlot(movement, slot);
         }
 
         public static void Apply(MonoBehaviour coroutineHost, IRechargeHost host, Movement movement, string sfxDir)
         {
             if (movement == null || _capturedFor != movement) return;
+            int selection = ++_selectionVersion;
 
             foreach (var slot in PlayerSoundSlots.All)
             {
                 var path = SfxFileResolver.FindSlotFile(sfxDir, slot.Name);
-                if (path == null)
-                {
-                    if (Originals.TryGetValue(slot.FieldName, out var original))
-                        Reflect.SetField(movement, slot.FieldName, original);
-                    ActiveLayeredClip.Remove(slot.FieldName);
-                    continue;
-                }
-
-                if (ClipCache.TryGetValue(path, out var cached))
+                if (path != null && ClipCache.TryGetValue(path, out var cached))
                 {
                     ApplySlotClip(movement, slot, cached);
                     continue;
                 }
 
-                coroutineHost.StartCoroutine(LoadAndApply(host, movement, slot, path));
+                // Use the vanilla sound while decoding the new skin's clip.
+                RestoreSlot(movement, slot);
+                if (path != null) coroutineHost.StartCoroutine(LoadAndApply(host, movement, slot, path, selection));
             }
+        }
+
+        private static void RestoreSlot(Movement movement, PlayerSoundSlot slot)
+        {
+            if (Originals.TryGetValue(slot.FieldName, out var original))
+                Reflect.SetField(movement, slot.FieldName, original);
+            ActiveLayeredClip.Remove(slot.FieldName);
         }
 
         private static void ApplySlotClip(Movement movement, PlayerSoundSlot slot, AudioClip clip)
@@ -127,12 +127,14 @@ namespace Recharge.Module.Skins
             _wasPlaying = playingNow;
         }
 
-        private static IEnumerator LoadAndApply(IRechargeHost host, Movement movement, PlayerSoundSlot slot, string path)
+        private static IEnumerator LoadAndApply(IRechargeHost host, Movement movement, PlayerSoundSlot slot, string path, int selection)
         {
             var type = SfxFileResolver.AudioTypeFor(path);
             using var req = UnityWebRequestMultimedia.GetAudioClip("file://" + path, type);
             yield return req.SendWebRequest();
 
+            // A skin switch or a new player invalidates any pending requests.
+            if (movement == null || _capturedFor != movement || selection != _selectionVersion) yield break;
             if (req.result != UnityWebRequest.Result.Success)
             {
                 host.LogWarning($"[CustomSkins] couldn't load custom {slot.Name} sound '{path}': {req.error}");
@@ -140,10 +142,14 @@ namespace Recharge.Module.Skins
             }
 
             var clip = DownloadHandlerAudioClip.GetContent(req);
+            if (clip == null)
+            {
+                host.LogWarning($"[CustomSkins] couldn't decode custom {slot.Name} sound '{path}'");
+                yield break;
+            }
             clip.name = Path.GetFileName(path);
             ClipCache[path] = clip;
 
-            if (movement == null || _capturedFor != movement) yield break; // moved on while this loaded
             ApplySlotClip(movement, slot, clip);
             host.Log($"[CustomSkins] applied custom {slot.Name} sound: {clip.name}");
         }
