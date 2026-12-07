@@ -38,7 +38,7 @@ namespace Recharge.App.Windows
         private IntPtr _hwnd;
         private CoreWebView2Environment? _env;
         private CoreWebView2Controller? _controller;
-        private bool _ready, _snapshotStarted;
+        private bool _ready, _snapshotStarted, _closing;
         private int _exitCode;
 
         private WindowsShell(AppOptions options, bool updates)
@@ -104,6 +104,7 @@ namespace Recharge.App.Windows
 
         private async Task StartWebView()
         {
+            if (_closing) return;
             try
             {
                 string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Recharge", "webview");
@@ -116,11 +117,19 @@ namespace Recharge.App.Windows
                 };
                 var options = new CoreWebView2EnvironmentOptions(null, null, null, false, schemes);
                 Log("web view: creating environment (runtime " + RuntimeVersion() + ")");
-                _env = await CoreWebView2Environment.CreateAsync(null, data, options);
+                var env = await CoreWebView2Environment.CreateAsync(null, data, options);
+                if (_closing) return;
+                _env = env;
                 Log("web view started: WebView2 " + _env.BrowserVersionString);
-                _controller = await _env.CreateCoreWebView2ControllerAsync(_hwnd);
-                _controller.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x11, 0x11);
-                CoreWebView2 web = _controller.CoreWebView2;
+                var controller = await env.CreateCoreWebView2ControllerAsync(_hwnd);
+                if (_closing)
+                {
+                    controller.Close();
+                    return;
+                }
+                _controller = controller;
+                controller.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x11, 0x11);
+                CoreWebView2 web = controller.CoreWebView2;
                 // Grant the first-party UI's microphone/camera requests (voice calls).
                 web.PermissionRequested += (sender, e) =>
                 {
@@ -149,6 +158,7 @@ namespace Recharge.App.Windows
                 }
 
                 await web.AddScriptToExecuteOnDocumentCreatedAsync(Shim + BridgeHost.UserScript);
+                if (_closing) return;
                 web.AddWebResourceRequestedFilter("recharge://*", CoreWebView2WebResourceContext.All);
                 web.WebResourceRequested += OnResource;
                 web.WebMessageReceived += OnMessage;
@@ -172,10 +182,11 @@ namespace Recharge.App.Windows
                 string route = _options.Route;
                 if (route.Length > 0 && !route.StartsWith("#", StringComparison.Ordinal)) route = "#" + route;
                 web.Navigate("recharge://app/index.html" + route);
-                _controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+                _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
             }
             catch (Exception ex)
             {
+                if (_closing) return;
                 Log("startup failed: " + ex);
                 _exitCode = 4;
                 // Say what actually happened: a thrown CreateAsync can be a missing runtime or a present-but-broken one,
@@ -317,6 +328,18 @@ namespace Recharge.App.Windows
             _controller.Bounds = new System.Drawing.Rectangle(0, 0, r.Right - r.Left, r.Bottom - r.Top);
         }
 
+        private void CloseWindow(IntPtr hwnd)
+        {
+            if (_closing) return;
+            _closing = true;
+            // Close can synchronously send focus and resize messages back to the host window.
+            var controller = _controller;
+            _controller = null;
+            try { controller?.Close(); }
+            catch (Exception ex) { Log("web view: close failed: " + ex.Message); }
+            finally { Win32.DestroyWindow(hwnd); }
+        }
+
         private static IntPtr WindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
         {
             WindowsShell? s = _self;
@@ -346,10 +369,15 @@ namespace Recharge.App.Windows
                     return IntPtr.Zero;
                 }
                 case Win32.WM_CLOSE:
-                    s?._controller?.Close();
-                    Win32.DestroyWindow(hwnd);
+                    if (s is null) Win32.DestroyWindow(hwnd);
+                    else s.CloseWindow(hwnd);
                     return IntPtr.Zero;
                 case Win32.WM_DESTROY:
+                    if (s is not null)
+                    {
+                        s._closing = true;
+                        s._hwnd = IntPtr.Zero;
+                    }
                     Win32.PostQuitMessage(0);
                     return IntPtr.Zero;
                 case Win32.WM_APP:
