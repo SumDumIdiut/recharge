@@ -230,9 +230,11 @@ namespace Recharge.Module.Skins
                 return runtime;
             }
             runtime.Texture = tex;
-            runtime.TintColor = ComputeTintColor(tex);
+            var pixels = GridSheet.ToBytes(tex.GetPixels32());
+            runtime.TintColor = ComputeTintColor(pixels);
 
-            if (_layoutState == LayoutState.Ready && GridSheet.LooksLikeGrid(tex, _canonicalLayout.Value.Cols, _canonicalLayout.Value.Rows, out int cellW, out int cellH))
+            if (_layoutState == LayoutState.Ready && SkinGrid.LooksLikePlayerGrid(pixels, tex.width, tex.height,
+                _canonicalLayout.Value.Cols, _canonicalLayout.Value.Rows, out int cellW, out int cellH))
             {
                 var layout = _canonicalLayout.Value;
                 runtime.IsSheet = true;
@@ -257,9 +259,9 @@ namespace Recharge.Module.Skins
         // tint for clips that have no custom row (e.g. Die, which has no
         // source art to build a row from at all). Not exact for a
         // multi-hue skin, but far closer than showing fully vanilla colors.
-        private static Color ComputeTintColor(Texture2D tex)
+        private static Color ComputeTintColor(byte[] pixels)
         {
-            return SkinGrid.TryAverageColor(GridSheet.ToBytes(tex.GetPixels32()), out float r, out float g, out float b)
+            return SkinGrid.TryAverageColor(pixels, out float r, out float g, out float b)
                 ? new Color(r, g, b, 1f)
                 : Color.white;
         }

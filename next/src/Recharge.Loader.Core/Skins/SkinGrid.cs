@@ -4,7 +4,7 @@ namespace Recharge.Loader.Core.Skins
 {
     /// <summary>
     /// The Unity-free maths behind skin sheets, ported from SkinMod's GridSheet / SkinController.
-    /// A sheet has a 2px gutter around and between cells and magenta guide lines in the gutters.
+    /// A sheet has a 2px gutter around and between cells. Templates can mark these gutters with magenta guide lines.
     /// Pixel buffers are RGBA, 4 bytes per pixel, rows bottom-up (the order of Unity's Texture2D.GetPixels32).
     /// </summary>
     public static class SkinGrid
@@ -13,8 +13,12 @@ namespace Recharge.Loader.Core.Skins
         public const int GridLineSearchRadius = 3;
         public const int GridLineColorTolerance = 60;
 
+        private const int PlayerCols = 9;
+        private const int PlayerCellSize = 256;
+        private const int PlayerCellPitch = PlayerCellSize + Gutter;
+
         /// <summary>Downloads/Character frames are 256x256; a sheet's cells scale against this.</summary>
-        public const float ReferenceCellSize = 256f;
+        public const float ReferenceCellSize = PlayerCellSize;
 
         /// <summary>Rows of the player sheet, in order (it must match the static template).</summary>
         public static readonly string[] SupportedRowClipNames = { "Idle", "run", "Fall", "Jump", "wallPose", "Dash" };
@@ -38,6 +42,43 @@ namespace Recharge.Loader.Core.Skins
         /// <summary>GridSheet.IsGridLineColor: near the magenta (255,0,220) and nearly opaque.</summary>
         public static bool IsGridLineColor(byte r, byte g, byte b, byte a) =>
             Math.Abs(r - 255) + Math.Abs(g - 0) + Math.Abs(b - 220) <= GridLineColorTolerance && a > 200;
+
+        /// <summary>Recognizes the standard player template at fixed offsets, even with its guide layer hidden.</summary>
+        public static bool LooksLikePlayerGrid(byte[] rgba, int width, int height, int cols, int rows, out int cellW, out int cellH)
+        {
+            if (rgba == null) throw new ArgumentNullException(nameof(rgba));
+            if (cols == PlayerCols && rows == SupportedRowClipNames.Length
+                && width == cols * PlayerCellPitch + Gutter && height == rows * PlayerCellPitch + Gutter
+                && HasTransparentPlayerGutters(rgba, width, height))
+            {
+                cellW = cellH = PlayerCellSize;
+                return true;
+            }
+            return LooksLikeGrid(rgba, width, height, cols, rows, out cellW, out cellH);
+        }
+
+        private static bool HasTransparentPlayerGutters(byte[] rgba, int width, int height)
+        {
+            if (rgba.Length < width * height * 4) return false;
+            int firstCell = -1;
+            bool hasMultipleFrames = false;
+            for (int y = 0; y < height; y++)
+            {
+                bool gutterRow = y % PlayerCellPitch < Gutter;
+                for (int x = 0; x < width; x++)
+                {
+                    if (rgba[(y * width + x) * 4 + 3] == 0) continue;
+                    if (gutterRow || x % PlayerCellPitch < Gutter) return false;
+                    if (hasMultipleFrames) continue;
+
+                    int cell = (y / PlayerCellPitch) * PlayerCols + x / PlayerCellPitch;
+                    if (firstCell < 0) firstCell = cell;
+                    else if (cell != firstCell) hasMultipleFrames = true;
+                }
+            }
+            // A standalone sprite on a template-sized canvas can fit entirely inside one cell.
+            return hasMultipleFrames;
+        }
 
         /// <summary>GridSheet.LooksLikeGrid, tolerant of resize and recompress blur (not an exact pixel match).</summary>
         public static bool LooksLikeGrid(byte[] rgba, int width, int height, int cols, int rows, out int cellW, out int cellH)
