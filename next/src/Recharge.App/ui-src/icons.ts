@@ -1,15 +1,14 @@
 type Shape = { tag: string; attrs: Record<string, string> };
 
 const ICONS: Record<string, Shape[]> = {
+  // Pixel navigation glyphs: solid, crisp-edged pictograms that read without words.
   home: [
-    { tag: 'path', attrs: { d: 'M3.5 11 12 3.5 20.5 11' } },
-    { tag: 'path', attrs: { d: 'M5.5 9.5v9a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-9' } },
-    { tag: 'path', attrs: { d: 'M9.5 20.5v-4.5a1.5 1.5 0 0 1 1.5-1.5h2a1.5 1.5 0 0 1 1.5 1.5v4.5' } },
+    { tag: 'path', attrs: { d: 'M12 3 21 11 18 11 18 20 14 20 14 14 10 14 10 20 6 20 6 11 3 11Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
   ],
   library: [
-    { tag: 'rect', attrs: { x: '4', y: '4', width: '4', height: '16', rx: '1' } },
-    { tag: 'rect', attrs: { x: '10', y: '4', width: '4', height: '16', rx: '1' } },
-    { tag: 'path', attrs: { d: 'm16.4 5.2 2.9-.8a1 1 0 0 1 1.2.7l3 13.1a1 1 0 0 1-.7 1.2l-2.9.8z' } },
+    // an open book: two pages meeting at a centre spine
+    { tag: 'path', attrs: { d: 'M3 6 11 5 11 18 3 19Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'path', attrs: { d: 'M21 6 13 5 13 18 21 19Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
   ],
   create: [
     { tag: 'rect', attrs: { x: '3.5', y: '3.5', width: '17', height: '17', rx: '4' } },
@@ -21,8 +20,9 @@ const ICONS: Record<string, Shape[]> = {
     { tag: 'path', attrs: { d: 'M16.5 8 19 5.5a1.8 1.8 0 0 0-2.5-2.5L14 5.5z' } },
   ],
   community: [
-    { tag: 'path', attrs: { d: 'M20.5 13a3 3 0 0 1-3 3H9l-4 3v-3.5A3 3 0 0 1 3.5 13V7a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3z' } },
-    { tag: 'path', attrs: { d: 'M8.5 10h.01M12 10h.01M15.5 10h.01' } },
+    // two overlapping speech bubbles
+    { tag: 'path', attrs: { d: 'M3 4 15 4 15 12 9 12 6 15 6 12 3 12Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'path', attrs: { d: 'M12 8 21 8 21 15 18 15 15 18 15 15 12 15Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
   ],
   lobbies: [
     { tag: 'circle', attrs: { cx: '12', cy: '12', r: '2' } },
@@ -30,13 +30,23 @@ const ICONS: Record<string, Shape[]> = {
     { tag: 'path', attrs: { d: 'M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2' } },
   ],
   notebook: [
-    { tag: 'path', attrs: { d: 'M8 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H8z' } },
-    { tag: 'path', attrs: { d: 'M8 3.5a2.5 2.5 0 0 0-2.5 2.5v12A2.5 2.5 0 0 0 8 20.5' } },
-    { tag: 'path', attrs: { d: 'M11.5 8.5h5M11.5 12h5' } },
+    // spiral notebook: a cover with ruled page-lines punched out, rings down the spine
+    { tag: 'path', attrs: { d: 'M6 4 19 4 19 20 6 20Z M9 8 16 8 16 9 9 9Z M9 12 16 12 16 13 9 13Z M9 16 16 16 16 17 9 17Z', fill: 'currentColor', stroke: 'none', 'fill-rule': 'evenodd', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '4', y: '6', width: '3', height: '2', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '4', y: '11', width: '3', height: '2', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '4', y: '16', width: '3', height: '2', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
   ],
   settings: [
-    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '3' } },
-    { tag: 'path', attrs: { d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z' } },
+    // a cog: square body with a centre hole, plus cardinal and corner teeth
+    { tag: 'path', attrs: { d: 'M6 6 18 6 18 18 6 18Z M10 10 14 10 14 14 10 14Z', fill: 'currentColor', stroke: 'none', 'fill-rule': 'evenodd', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '10', y: '3', width: '4', height: '3', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '10', y: '18', width: '4', height: '3', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '3', y: '10', width: '3', height: '4', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '18', y: '10', width: '3', height: '4', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '5', y: '5', width: '3', height: '3', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '16', y: '5', width: '3', height: '3', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '5', y: '16', width: '3', height: '3', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '16', y: '16', width: '3', height: '3', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
   ],
   bell: [
     { tag: 'path', attrs: { d: 'M18 8.5a6 6 0 1 0-12 0c0 5-2.5 6-2.5 8.5h17c0-2.5-2.5-3.5-2.5-8.5' } },
@@ -80,10 +90,8 @@ const ICONS: Record<string, Shape[]> = {
     { tag: 'path', attrs: { d: 'm7.75 5.25 8.5 4.5' } },
   ],
   gamepad: [
-    { tag: 'path', attrs: { d: 'M8 8.5h8a4.5 4.5 0 0 1 4.5 4.5l.3 2.6A2.3 2.3 0 0 1 16.6 17L15 15H9l-1.6 2a2.3 2.3 0 0 1-4.2-1.4L3.5 13A4.5 4.5 0 0 1 8 8.5z' } },
-    { tag: 'path', attrs: { d: 'M7 12.5h2.5M8.25 11.25v2.5' } },
-    { tag: 'circle', attrs: { cx: '15.5', cy: '11.8', r: '0.9' } },
-    { tag: 'circle', attrs: { cx: '17.5', cy: '13.5', r: '0.9' } },
+    // a game controller: body with two grips, a d-pad cross and two buttons punched out
+    { tag: 'path', attrs: { d: 'M4 10 20 10 20 14 18 18 15 18 13 15 11 15 9 18 6 18 4 14Z M7 11 9 11 9 14 7 14Z M6 12 10 12 10 13 6 13Z M15 11 17 11 17 13 15 13Z M16 13 18 13 18 15 16 15Z', fill: 'currentColor', stroke: 'none', 'fill-rule': 'evenodd', 'shape-rendering': 'crispEdges' } },
   ],
   alert: [
     { tag: 'path', attrs: { d: 'M10.3 4.3 2.7 17.5A2 2 0 0 0 4.4 20.5h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z' } },
@@ -155,21 +163,25 @@ const ICONS: Record<string, Shape[]> = {
     { tag: 'path', attrs: { d: 'M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22' } },
   ],
   maps: [
-    { tag: 'path', attrs: { d: 'M8.5 5.5 3.5 7.5v11l5-2 7 2 5-2v-11l-5 2z' } },
-    { tag: 'path', attrs: { d: 'M8.5 5.5v11M15.5 7.5v11' } },
-    { tag: 'circle', attrs: { cx: '12', cy: '11.5', r: '1.6' } },
+    // a folded map (three offset panels) with a location pin
+    { tag: 'rect', attrs: { x: '3', y: '6', width: '5', height: '13', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'path', attrs: { d: 'M9 5 14 6 14 19 9 18Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '15', y: '6', width: '6', height: '13', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'path', attrs: { d: 'M12 7 15 11 12 16 9 11Z M11 10 13 10 13 12 11 12Z', fill: 'currentColor', stroke: 'none', 'fill-rule': 'evenodd', 'shape-rendering': 'crispEdges' } },
   ],
   mods: [
-    { tag: 'path', attrs: { d: 'M8.5 3.5h3.5a1.5 1.5 0 0 1 1.5 1.5 1.5 1.5 0 0 0 3 0h2.5a1 1 0 0 1 1 1v3a1.5 1.5 0 0 0 0 3v3a1 1 0 0 1-1 1H16a1.5 1.5 0 0 0-3 0H8.5a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 1 0-3V9a1.5 1.5 0 0 1-1.5-1.5V4.5a1 1 0 0 1 1-1z' } },
+    // a jigsaw puzzle piece (top + right + bottom knobs)
+    { tag: 'path', attrs: { d: 'M6 6 10 6 10 4 14 4 14 6 18 6 18 10 20 10 20 14 18 14 18 18 14 18 14 16 10 16 10 18 6 18Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
   ],
   skins: [
-    { tag: 'path', attrs: { d: 'M9 3.5 4.5 6 6 10.5l2-1v10h8v-10l2 1L19.5 6 15 3.5a3 3 0 0 1-6 0z' } },
+    // a t-shirt
+    { tag: 'path', attrs: { d: 'M9 4 4 7 6 11 8 10 8 20 16 20 16 10 18 11 20 7 15 4 14 6 10 6Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
   ],
   backgrounds: [
-    { tag: 'path', attrs: { d: 'M3.5 8.5 7 5l3.5 3.5' } },
-    { tag: 'rect', attrs: { x: '7', y: '8.5', width: '13.5', height: '11', rx: '2' } },
-    { tag: 'circle', attrs: { cx: '11', cy: '12', r: '1.4' } },
-    { tag: 'path', attrs: { d: 'm7 18 3.5-3 2.5 2.5 2.5-2.5 5 4.5' } },
+    // a framed landscape photo: sun + mountains inside a picture frame
+    { tag: 'path', attrs: { d: 'M2 5 22 5 22 19 2 19Z M5 8 19 8 19 16 5 16Z', fill: 'currentColor', stroke: 'none', 'fill-rule': 'evenodd', 'shape-rendering': 'crispEdges' } },
+    { tag: 'rect', attrs: { x: '7', y: '9', width: '2', height: '2', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
+    { tag: 'path', attrs: { d: 'M5 16 9 11 11 13 14 9 19 16Z', fill: 'currentColor', stroke: 'none', 'shape-rendering': 'crispEdges' } },
   ],
 };
 

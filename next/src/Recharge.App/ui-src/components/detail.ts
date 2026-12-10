@@ -8,7 +8,7 @@ import { attachRenderedPreview, wantsRenderedPreview } from '../lib/mapPreview.j
 import { gunSettingsSection } from './gunSettings.js';
 import { sourceBadge, sourceCodeLink } from './sourceLink.js';
 import { authorName, fitImage, kindPlaceholder, statusBadge } from './itemCard.js';
-import { skinCanvas } from '../lib/skinThumb.js';
+import { skinCanvas, skinAnimator, filmStrip, looksLikeSheet, type SkinAnim } from '../lib/skinThumb.js';
 import { backgroundApplyButton } from '../backgrounds/applyButton.js';
 import { imageBlobUrl } from '../lib/hub.js';
 import { actionsOf, itemWebUrl, KIND_LABEL, type Item } from '../lib/library.js';
@@ -26,18 +26,88 @@ export interface Detail {
   dispose(): void;
 }
 
-/** The picture alone over the whole window. */
-function openLightbox(src: string, name: string, pixel: boolean): void {
-  const box = h('div', { className: 'lightbox', attrs: { role: 'dialog', 'aria-label': name, tabindex: '-1' } });
-  const image = h('img', { attrs: { alt: name, src } });
-  image.addEventListener('load', () => fitImage(image, box, 'contain', pixel));
-  const close = () => { document.removeEventListener('keydown', onKey, true); box.remove(); };
-  const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } };
+/** The picture over the whole window: zoom (wheel, +/-, double-click), pan (drag when zoomed), prev/next
+ *  through the gallery (arrows or on-screen buttons), Esc or a background click to close. Skins play their
+ *  animation (the player sheet as its character, the dash as its film-strip), never the raw sheet. */
+function openFullview(item: Item, startIndex: number, skins: boolean): void {
+  const files = item.gallery;
+  if (!files.length) return;
+  let i = ((startIndex % files.length) + files.length) % files.length;
+  let scale = 1, tx = 0, ty = 0;
+  let animStop: (() => void) | null = null;
+  const box = h('div', { className: 'lightbox', attrs: { role: 'dialog', 'aria-label': item.name, tabindex: '-1' } });
+  const stageEl = h('div', { className: 'lightbox-stage' });
+  const count = h('div', { className: 'lightbox-count' });
+  const closeBtn = h('button', { className: 'lightbox-close', text: '×', attrs: { type: 'button', 'aria-label': 'Close' } });
+  const prev = h('button', { className: 'lightbox-nav prev', text: '‹', attrs: { type: 'button', 'aria-label': 'Previous image' } });
+  const next = h('button', { className: 'lightbox-nav next', text: '›', attrs: { type: 'button', 'aria-label': 'Next image' } });
+
+  const stopAnim = (): void => { if (animStop) { try { animStop(); } catch { /* ignore */ } animStop = null; } };
+  const apply = (): void => {
+    const c = stageEl.firstElementChild as HTMLElement | null;
+    if (c) c.style.transform = 'translate(' + tx + 'px, ' + ty + 'px) scale(' + scale + ')';
+    stageEl.classList.toggle('is-zoomed', scale > 1);
+  };
+  const render = (): void => {
+    scale = 1; tx = 0; ty = 0; stopAnim(); stageEl.replaceChildren();
+    const want = i;
+    imageBlobUrl(item.kind, item.id, files[i]).then((url) => {
+      if (want !== i) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.addEventListener('load', () => {
+        if (want !== i) return;
+        const side = Math.min(window.innerWidth * 0.86, window.innerHeight * 0.86, 1100);
+        if (skins) {
+          const ratio = img.naturalWidth / (img.naturalHeight || 1);
+          const anim = ratio >= 3 ? filmStrip(img, side, side) : skinAnimator(img, side, side);
+          const node = anim ? anim.canvas : skinCanvas(img, side, side);
+          animStop = anim ? anim.stop : null;
+          if (node) { node.classList.add('lightbox-media'); stageEl.replaceChildren(node); }
+          else if (!looksLikeSheet(img)) { img.className = 'pixel lightbox-media'; stageEl.replaceChildren(img); }
+        } else {
+          img.className = 'lightbox-media';
+          stageEl.replaceChildren(img);
+        }
+        apply();
+      });
+      img.addEventListener('error', () => stageEl.replaceChildren());
+      img.src = url;
+    }, () => stageEl.replaceChildren());
+    count.textContent = (i + 1) + ' / ' + files.length;
+  };
+  const show = (n: number): void => { i = ((n % files.length) + files.length) % files.length; render(); };
+  const zoomBy = (f: number): void => { scale = Math.max(1, Math.min(6, scale * f)); if (scale === 1) { tx = 0; ty = 0; } apply(); };
+
+  stageEl.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
+  let dragging = false, lastX = 0, lastY = 0;
+  stageEl.addEventListener('pointerdown', (e) => { if (scale <= 1) return; dragging = true; lastX = e.clientX; lastY = e.clientY; stageEl.setPointerCapture(e.pointerId); });
+  stageEl.addEventListener('pointermove', (e) => { if (!dragging) return; tx += e.clientX - lastX; ty += e.clientY - lastY; lastX = e.clientX; lastY = e.clientY; apply(); });
+  const endDrag = (): void => { dragging = false; };
+  stageEl.addEventListener('pointerup', endDrag);
+  stageEl.addEventListener('pointercancel', endDrag);
+  stageEl.addEventListener('dblclick', (e) => { e.preventDefault(); if (scale > 1) { scale = 1; tx = 0; ty = 0; } else scale = 2.5; apply(); });
+
+  const close = (): void => { document.removeEventListener('keydown', onKey, true); stopAnim(); box.remove(); };
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+    else if (event.key === 'ArrowLeft') { event.preventDefault(); show(i - 1); }
+    else if (event.key === 'ArrowRight') { event.preventDefault(); show(i + 1); }
+    else if (event.key === '+' || event.key === '=') { event.preventDefault(); zoomBy(1.2); }
+    else if (event.key === '-' || event.key === '_') { event.preventDefault(); zoomBy(1 / 1.2); }
+  };
   document.addEventListener('keydown', onKey, true);
-  box.addEventListener('click', close);
-  box.appendChild(image);
+  box.addEventListener('click', (e) => { if (e.target === box) close(); });
+  closeBtn.addEventListener('click', close);
+  prev.addEventListener('click', (e) => { e.stopPropagation(); show(i - 1); });
+  next.addEventListener('click', (e) => { e.stopPropagation(); show(i + 1); });
+
+  box.appendChild(stageEl);
+  box.appendChild(closeBtn);
+  if (files.length > 1) { box.append(prev, next, count); }
   document.body.appendChild(box);
   box.focus();
+  render();
 }
 
 function gallery(item: Item, dispose: Array<() => void>): HTMLElement {
@@ -65,17 +135,23 @@ function gallery(item: Item, dispose: Array<() => void>): HTMLElement {
   if (skins) {
     main.classList.add('pixel');
     main.addEventListener('load', () => {
-      const canvas = /player|sheet|template/i.test(item.gallery[index]) || index === 0
-        ? skinCanvas(main, stage.clientWidth || 360, stage.clientHeight || 220) : null;
-      frame.replaceChildren(...(canvas ? [canvas] : []));
-      frame.hidden = !canvas;
-      main.classList.toggle('is-covered', !!canvas);
+      const bw = stage.clientWidth || 360, bh = stage.clientHeight || 220;
+      const ratio = main.naturalWidth / (main.naturalHeight || 1);
+      // The dash preview is a wide film-strip; the player sheet is the 6-row character template; both animate.
+      const anim: SkinAnim | null = ratio >= 3 ? filmStrip(main, bw, bh) : skinAnimator(main, bw, bh);
+      const node: HTMLElement | null = anim ? anim.canvas : skinCanvas(main, bw, bh);
+      const holder = frame as unknown as { _skinStop?: () => void };
+      if (holder._skinStop) { try { holder._skinStop(); } catch { /* ignore */ } }
+      holder._skinStop = anim ? anim.stop : undefined;
+      frame.replaceChildren(...(node ? [node] : []));
+      frame.hidden = !node;
+      main.classList.toggle('is-covered', !!node);
     });
   }
   if (!skins) main.addEventListener('load', () => fitImage(main, stage, 'contain'));
   // Click the picture to see it large; Esc or a click closes it again.
   stage.classList.add('is-zoomable');
-  stage.addEventListener('click', () => { if (main.src && !main.classList.contains('is-broken')) openLightbox(main.src, item.name, skins); });
+  stage.addEventListener('click', () => openFullview(item, index, skins));
   stage.appendChild(kindPlaceholder(item.kind));
   stage.appendChild(main);
   stage.appendChild(frame);
@@ -104,12 +180,15 @@ function gallery(item: Item, dispose: Array<() => void>): HTMLElement {
     const thumb = h('button', { className: 'detail-thumb', attrs: { type: 'button', 'aria-label': 'Image ' + (i + 1) } });
     const image = h('img', { attrs: { alt: '', decoding: 'async', loading: 'lazy' } });
     if (skins) {
-      // the sheet's thumbnail is its character frame too; the indicator pictures are shown whole
+      // the thumbnail animates too: the player sheet as its character, the dash as its film-strip
       image.classList.add('pixel');
       imageBlobUrl(item.kind, item.id, file).then((url) => {
         image.onload = () => {
-          const canvas = i === 0 || /player|sheet|template/i.test(file) ? skinCanvas(image, 72, 40) : null;
-          if (canvas) thumb.replaceChildren(canvas);
+          const ratio = image.naturalWidth / (image.naturalHeight || 1);
+          const anim = ratio >= 3 ? filmStrip(image, 72, 40) : skinAnimator(image, 72, 40);
+          const node = anim ? anim.canvas : skinCanvas(image, 72, 40);
+          if (anim) (thumb as unknown as { _skinStop?: () => void })._skinStop = anim.stop;
+          if (node) thumb.replaceChildren(node);
         };
         image.src = url;
       }, () => image.classList.add('is-broken'));
@@ -137,6 +216,12 @@ function gallery(item: Item, dispose: Array<() => void>): HTMLElement {
     document.addEventListener('keydown', onKey);
     dispose.push(() => document.removeEventListener('keydown', onKey));
   }
+  // Stop the skin animation loops (stage + thumbnails) when the detail view is torn down.
+  dispose.push(() => {
+    const fs = (frame as unknown as { _skinStop?: () => void })._skinStop;
+    if (fs) { try { fs(); } catch { /* ignore */ } }
+    buttons.forEach((b) => { const s = (b as unknown as { _skinStop?: () => void })._skinStop; if (s) { try { s(); } catch { /* ignore */ } } });
+  });
   show(0);
   return root;
 }
@@ -356,7 +441,9 @@ function actionButtons(item: Item, options: DetailOptions): HTMLElement {
     void run('library.remove', 'remove', 'Removing…');
   });
 
-  actions.appendChild(main);
+  // When it's installed and up to date, the only action is Remove — the "Installed" state is already shown
+  // by the badge, so don't show a dead "Installed" button beside it; the primary button becomes Remove.
+  if (plan.main !== 'Installed' || !plan.canRemove) actions.appendChild(main);
   actions.appendChild(remove);
   const toggle = modSwitch(item, () => options.onChanged?.(item));
   if (toggle) actions.appendChild(toggle);
@@ -434,7 +521,8 @@ export function buildDetail(item: Item, options: DetailOptions = {}): Detail {
   if (!item.local) {
     info.appendChild(actionButtons(item, options));
     if (item.kind === 'mods' && item.installed && (item.modId === 'recharge.gun' || item.installed.folder === 'recharge.gun')) main.appendChild(gunSettingsSection());
-    if (item.kind !== 'games') main.appendChild(commentsSection(item));
+    // Comments sit on the side (the details column), filling the space beside the tall preview.
+    if (item.kind !== 'games') info.appendChild(commentsSection(item));
   }
   return { element: root, dispose: () => dispose.forEach((fn) => fn()) };
 }

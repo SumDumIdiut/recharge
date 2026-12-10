@@ -539,7 +539,6 @@
 .changelog-notes p, .changelog-notes ul { margin: 0; }
 .changelog-notes ul { padding-left: 22px; list-style: disc; }
 .changelog-notes li + li { margin-top: 4px; }
-.changelog-hint { margin-top: 4px; padding-top: 11px; border-top: 1px solid var(--line, #2a2f28); font-style: italic; color: var(--text-dim, #9aa39a); }
 
 @media (max-width: 900px) {
   .home-grid { grid-template-columns: 1fr; }
@@ -584,10 +583,8 @@
   gap: 10px;
   padding: 0 12px;
   color: var(--kind, var(--green));
-  --ph-grid: color-mix(in srgb, var(--kind, var(--green)) 9%, transparent);
+  /* Seamless backdrop: a soft spotlight over the panel, no grid lines. */
   background:
-    linear-gradient(var(--ph-grid) 1px, transparent 1px) 0 0 / 22px 22px,
-    linear-gradient(90deg, var(--ph-grid) 1px, transparent 1px) 0 0 / 22px 22px,
     radial-gradient(120% 90% at 18% 0%, color-mix(in srgb, var(--kind, var(--green)) 26%, transparent), transparent 62%),
     linear-gradient(160deg, color-mix(in srgb, var(--kind, var(--green)) 12%, var(--panel)), var(--panel) 75%);
 }
@@ -610,11 +607,33 @@
   color: color-mix(in srgb, var(--kind, var(--green)) 70%, var(--text));
 }
 .card-media.has-img .card-ph { display: none; }
+/* Playlists: item-count square in the corner of the thumbnail. */
+.card-count {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: rgba(10, 10, 12, .78);
+  border: 1px solid color-mix(in srgb, var(--magenta) 55%, transparent);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  z-index: 2;
+}
 
 /* Skins: the character on a soft spotlight, pixels kept sharp. */
-.card-media.kind-skins, .detail-stage:has(.stage-frame) {
+.card-media.kind-skins {
   background: radial-gradient(70% 85% at 50% 58%, color-mix(in srgb, var(--magenta) 20%, var(--panel)), #121014 72%);
 }
+/* Detail skin preview: the character alone on a plain dark field — no placeholder ring or "Skin" caption,
+   and no tinted box behind the (transparent) character canvas. */
+.detail-stage:has(.stage-frame:not([hidden])) { background: #121014; }
+.detail-stage:has(.stage-frame:not([hidden])) .card-ph { display: none; }
 img.pixel, .skin-canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .card-img img.sheet { object-fit: contain; }
 .skin-canvas { display: block; width: 100%; height: 100%; }
@@ -623,7 +642,7 @@ img.pixel, .skin-canvas { image-rendering: pixelated; image-rendering: crisp-edg
 .detail-stage img.is-covered { visibility: hidden; }
 .card-media .card-img { position: absolute; inset: 0; width: 100%; aspect-ratio: auto !important; border-radius: 0; background: transparent; }
 .card-media img.is-broken, .detail-stage img.is-broken { display: none; }
-.card-body { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; min-width: 0; }
+.card-body { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 10px 10px; min-width: 0; }
 .card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 22px; line-height: 1.15; }
 .card-meta { min-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .author { font-size: 19px; color: #fff; }
@@ -646,24 +665,48 @@ img.pixel, .skin-canvas { image-rendering: pixelated; image-rendering: crisp-edg
 /* Detail panel */
 .detail-panel { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 16px 28px; align-items: start; padding-top: 4px; }
 .detail-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.detail-main > .detail-comments, .detail-main > .detail-gun { min-width: 0; }
+.detail-main > .detail-comments, .detail-main > .detail-gun, .detail-info > .detail-comments { min-width: 0; }
 .detail-panel > .dim, .detail-panel > .detail-kind, .detail-panel > .detail-title, .detail-panel > .detail-text { grid-column: 1 / -1; }
 .detail-info { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); box-shadow: var(--shadow-1); }
 .detail-gallery { min-width: 0; }
 .detail-stage.is-zoomable { cursor: zoom-in; }
 .detail-comments { padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); box-shadow: var(--shadow-1); }
 .detail-thumb:focus-visible { outline: 2px solid var(--green); }
-.lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.92); cursor: zoom-out; outline: 0; }
-.lightbox img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-@media (max-width: 900px) { .detail-panel { display: flex; flex-direction: column; } .detail-main { display: contents; } .detail-info { order: 1; } .detail-main > .detail-gun, .detail-main > .detail-comments { order: 2; } }
-/* The item view is a full-screen layer over the Library (same route): picture on the left, details on the right, comments below. */
+/* Fullview: the picture over the whole window, with zoom, pan and prev/next. */
+.lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.92); outline: 0; display: flex; align-items: center; justify-content: center; }
+.lightbox-stage { max-width: 86vw; max-height: 86vh; overflow: hidden; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: default; }
+.lightbox-stage.is-zoomed { cursor: grab; }
+.lightbox-media { max-width: 86vw; max-height: 86vh; object-fit: contain; transform-origin: center center; will-change: transform; user-select: none; -webkit-user-drag: none; }
+canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); height: min(86vw, 86vh); }
+.lightbox-close { position: fixed; top: 14px; right: 18px; width: 44px; height: 44px; display: grid; place-items: center; background: rgba(0,0,0,.4); border: 0; border-radius: 999px; color: #fff; font-size: 28px; line-height: 1; cursor: pointer; font-family: inherit; }
+.lightbox-close:hover { background: rgba(255,255,255,.15); }
+.lightbox-nav { position: fixed; top: 50%; transform: translateY(-50%); width: 50px; height: 72px; display: grid; place-items: center; background: rgba(0,0,0,.35); border: 0; color: #fff; font-size: 38px; line-height: 1; cursor: pointer; border-radius: 10px; font-family: inherit; }
+.lightbox-nav:hover { background: rgba(255,255,255,.15); }
+.lightbox-nav.prev { left: 14px; }
+.lightbox-nav.next { right: 14px; }
+.lightbox-count { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,.85); font-size: 14px; background: rgba(0,0,0,.4); padding: 4px 12px; border-radius: 999px; }
+@media (max-width: 900px) { .detail-panel { display: flex; flex-direction: column; } .detail-main { display: contents; } .detail-info { order: 1; display: flex; flex-direction: column; } .detail-main > .detail-gun, .detail-info > .detail-comments { order: 2; } }
+/* The item view is a compact modal centred over a dimmed Library (same route): picture on top, details below. */
 .page-template.has-panel .page-panel {
   position: fixed; z-index: 30; top: var(--topbar-h); right: 0; bottom: 0; left: var(--sidebar-w);
-  flex: none; width: auto; max-height: none; padding: 16px max(var(--gap), calc((100% - 1300px) / 2));
-  border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
-  display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
+  flex: none; width: auto; max-height: none; padding: 60px 20px 28px;
+  border: 0; border-radius: 0; box-shadow: none;
+  background: rgba(6, 6, 9, .62); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  display: flex; flex-direction: column; align-items: center; overflow-y: auto; overscroll-behavior: contain;
 }
 .sidebar-collapsed .page-template.has-panel .page-panel { left: var(--sidebar-w-collapsed); }
+/* Back control floats at the top-left of the dimmed backdrop (like a modal's close). */
+.page-template.has-panel .panel-close { position: absolute; top: 16px; left: 20px; z-index: 2; }
+/* The modal card: a single column, image first. The inner info/comments panels flatten into it (no nested cards). */
+.page-template.has-panel .detail-panel {
+  width: min(780px, 100%); margin: 0; padding: 20px; gap: 16px;
+  display: flex; flex-direction: column; align-items: stretch;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); box-shadow: var(--shadow-2);
+}
+.page-template.has-panel .detail-main { display: flex; flex-direction: column; gap: 16px; }
+.page-template.has-panel .detail-info { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.page-template.has-panel .detail-comments { padding: 14px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
+.page-template.has-panel .detail-stage { max-height: 46vh; }
 /* stretch: the stage's width:100% + aspect-ratio must resolve against a definite width — shrink-to-fit makes the box collapse to 0 */
 .detail-gallery { display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
 .detail-stage { position: relative; flex: none; width: 100%; aspect-ratio: 16 / 9; max-height: calc(100vh - 220px); overflow: hidden; border-radius: var(--radius-sm); background: var(--panel); }
@@ -753,13 +796,39 @@ img.pixel, .skin-canvas { image-rendering: pixelated; image-rendering: crisp-edg
 
 /* Library bar: kinds are the big tabs (a filled pill when selected); the view switch below is a quieter text tab row. */
 .kind-host .tabs { gap: 4px; }
-.kind-host .tab { height: 38px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 21px; background: transparent; }
+.kind-host .tab { height: 42px; gap: 10px; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 22px; background: transparent; }
+.kind-host .tab svg { width: 24px; height: 24px; flex: none; }
+.kind-host .tab .tab-count { font-size: 18px; line-height: 22px; padding: 0 9px; min-width: 24px; text-align: center; }
 .kind-host .tab:hover { border-color: var(--border-hi); }
 .kind-host .tab.is-on { color: #0c1a10; background: var(--green); border-color: var(--green); }
 .kind-host .tab.is-on .tab-count { background: rgba(0,0,0,.18); color: #0c1a10; }
 .tabs-sub .tab { height: 30px; padding: 0 12px; font-size: 20px; }
 .bar-actions { display: flex; gap: 4px; align-items: center; }
 .page-tabs:has(.kind-host) { flex: 1; }
+/* The library bar takes a full row of its own under the title, so the kind tabs and the filter controls
+   (count, sort, Export, Upload, Refresh) all sit on one line together. */
+.page-tabs:has(.library-bar) { flex: 1 0 100%; min-width: 0; }
+.library-bar { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+/* Kind tabs grow to fill the row (edge to edge, up to the controls); the controls keep their natural width. */
+.library-bar > .kind-host { flex: 1 1 auto; min-width: 0; }
+.library-bar > .filter-line { flex: 0 0 auto; min-width: 0; margin: 0; flex-wrap: nowrap; gap: 8px; }
+.library-bar .kind-host .tabs { display: flex; width: 100%; gap: 8px; }
+.library-bar .kind-host .tab { flex: 1 1 auto; justify-content: center; height: 42px; font-size: 18px; padding: 0 10px; }
+.library-bar .kind-host .tab svg { width: 20px; height: 20px; }
+.library-bar .kind-host .tab .tab-count { font-size: 15px; padding: 0 6px; min-width: 20px; }
+/* The kind tabs fill the first row; the filter controls sit beside them when there's room, else wrap below. */
+.library-bar > .filter-line { flex-wrap: wrap; }
+/* The active tab already shows its count (e.g. "Maps 18"), so the separate "18 items"
+   readout is redundant — hide it to give the kind tabs room to span the full width. */
+.library-bar .filter-count { display: none; }
+.library-bar .select-label { font-size: 17px; }
+.library-bar .select, .library-bar .dd-trigger { height: 40px; }
+.library-bar .bar-actions { gap: 6px; }
+.library-bar .bar-actions .btn { white-space: nowrap; height: 40px; padding: 0 14px; font-size: 17px; }
+/* "Export template" dropdown: no inline label, sized like the other buttons on the bar. */
+.export-menu .select-label { display: none; }
+.export-menu { flex: 0 0 auto; }
+.export-menu .dd-trigger, .export-menu .select { height: 40px; font-size: 17px; }
 
 /* Loose lines and headings that sit between cards get the same surface as the cards: nothing is drawn straight on the background. */
 .players-note, .social-heading, .social-note, .social-live, .back-link, .replies-title, .pager, .filter-note, .no-matches, .pe-loading, .nb-state, .page-content > .dim, .library-list p.dim, .page-content > .form-error {

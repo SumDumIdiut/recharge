@@ -26,6 +26,48 @@ body::before {
 :root[data-theme="halloween"] #bg-layer { display: none; }
 :root[data-theme="halloween"][data-bg="on"] body::before { display: block !important; }
 :root[data-theme="halloween"] .brand img, :root[data-theme="halloween"] .hero-logo { content: url("assets/logo-halloween.png"); }
+/* Christmas: festive red/gold tokens on evergreen surfaces, warm-gold trim, frosted panels and a layered
+   falling-snow curtain (no art assets, WebKit-safe: no blur, no fixed background-attachment). The logo and
+   background picture are supplied separately, so this styles everything else. */
+:root[data-theme="christmas"] {
+  --bg: #0a1f13; --panel: #113024;
+  --line: rgba(255, 216, 150, 0.20); --line-hi: rgba(255, 216, 150, 0.46);
+  --text: #f4fff3; --text-dim: rgba(244, 255, 243, 0.68);
+  --green: #ff4d4d; --green-dim: rgba(255, 77, 77, 0.62);
+  --magenta: #ffd24d; --magenta-dim: rgba(255, 210, 77, 0.78);
+  --surface-0: #0a1f13; --surface-1: rgba(14, 38, 26, 0.86); --surface-2: #163a28; --surface-nav: rgba(9, 29, 19, 0.9);
+}
+:root[data-theme="christmas"] #bg-layer { display: none; }
+:root[data-theme="christmas"] body::before {
+  background-image: radial-gradient(120% 95% at 50% 0%, #163a22 0%, #0b2214 46%, #06160d 100%);
+  display: block !important;
+}
+:root[data-theme="christmas"] body::after {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image:
+    radial-gradient(2.2px 2.2px at 20px 30px, rgba(255,255,255,.95), transparent),
+    radial-gradient(2px 2px at 120px 90px, rgba(255,255,255,.8), transparent),
+    radial-gradient(1.3px 1.3px at 70px 165px, rgba(255,255,255,.72), transparent),
+    radial-gradient(2px 2px at 205px 55px, rgba(255,255,255,.85), transparent),
+    radial-gradient(1.4px 1.4px at 262px 140px, rgba(255,255,255,.66), transparent),
+    radial-gradient(1.2px 1.2px at 40px 225px, rgba(255,255,255,.6), transparent),
+    radial-gradient(2.2px 2.2px at 150px 245px, rgba(255,255,255,.9), transparent),
+    radial-gradient(1.3px 1.3px at 240px 205px, rgba(255,255,255,.7), transparent),
+    radial-gradient(1.5px 1.5px at 100px 285px, rgba(255,255,255,.74), transparent),
+    radial-gradient(1.2px 1.2px at 290px 295px, rgba(255,255,255,.6), transparent);
+  background-size: 300px 300px; transform: translateZ(0); will-change: background-position;
+  animation: xmas-snow 12s linear infinite;
+}
+@keyframes xmas-snow { to { background-position: 0 300px, 0 300px, 0 300px, 0 300px, 0 300px, 0 300px, 0 300px, 0 300px, 0 300px, 0 300px; } }
+@media (prefers-reduced-motion: reduce) { :root[data-theme="christmas"] body::after { animation: none; } }
+/* Frosted panels/cards (a cool sheen on the top edge) and a warm, glowing Play button, so the chrome itself feels festive. */
+:root[data-theme="christmas"] .panel { box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255,255,255,0.09); }
+:root[data-theme="christmas"] .item-card { box-shadow: inset 0 1px 0 rgba(255,255,255,0.06); }
+:root[data-theme="christmas"] .btn-primary { box-shadow: 0 0 0 1px rgba(255,210,77,0.42), 0 3px 12px -3px rgba(255,77,77,0.55); }
+:root[data-theme="christmas"] .btn-primary:hover:not(:disabled) { box-shadow: 0 0 0 1px rgba(255,210,77,0.62), 0 4px 16px -3px rgba(255,77,77,0.72); }
+/* Seasonal wordmark: the brand reads "christmascharge 2026" (sized down from RECHARGE's 26px to fit the 220px sidebar). */
+:root[data-theme="christmas"] .brand-name { font-size: 0; letter-spacing: 0; }
+:root[data-theme="christmas"] .brand-name::after { content: "christmascharge 2026"; font-size: 15px; letter-spacing: 0.5px; }
 .settings-row-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .settings-input { background: var(--panel); color: var(--text); border: 1px solid var(--line-hi); border-radius: var(--radius-sm); padding: 6px 10px; font: inherit; min-width: 320px; }
 .settings-input:focus { outline: none; border-color: var(--green); }
@@ -46,60 +88,70 @@ function ensureStyle(): void {
   document.head.appendChild(styleNode);
 }
 
-export type ThemeChoice = 'auto' | 'classic' | 'halloween';
+export type ThemeChoice = 'auto' | 'classic' | 'halloween' | 'christmas';
+type AppliedTheme = 'classic' | 'halloween' | 'christmas';
+interface EventFlags { halloween: boolean; christmas: boolean }
 
 /**
- * Halloweencharge 2026, as the current app does it: the hub says whether the event runs (GET /api/event, public), and "auto",
- * the default, shows Halloween exactly while it does. Classic or Halloween picked by hand always win.
+ * The hub says which events run (GET /api/event, public); "auto" (the default) shows the running event's look. Classic
+ * or Halloween picked by hand always win. Christmas is event-gated: it only shows while the Christmas event runs - on
+ * "auto" for everyone, or when a user has picked "Christmas" by hand (that pick does nothing once the event ends).
  */
-export function effectiveTheme(eventOn: boolean, choice: string): 'classic' | 'halloween' {
+export function effectiveTheme(flags: EventFlags, choice: string): AppliedTheme {
   if (choice === 'classic' || choice === 'halloween') return choice;
-  return eventOn ? 'halloween' : 'classic';
+  if (choice === 'christmas') return flags.christmas ? 'christmas' : 'classic';
+  if (flags.christmas) return 'christmas';
+  if (flags.halloween) return 'halloween';
+  return 'classic';
 }
 
-const EVENT_KEY = 'recharge.event.halloween2026'; // the last answer, so the next start paints the right look at once
+const HALLOWEEN_KEY = 'recharge.event.halloween2026';
+const CHRISTMAS_KEY = 'recharge.event.christmas2026';
 const EVENT_POLL_MS = 10 * 60 * 1000;
 let choice: string = 'auto';
-let eventOn = readEvent();
+let flags: EventFlags = { halloween: readFlag(HALLOWEEN_KEY), christmas: readFlag(CHRISTMAS_KEY) };
 let watching = 0;
 const listeners = new Set<() => void>();
 
-function readEvent(): boolean {
-  try { return localStorage.getItem(EVENT_KEY) === '1'; } catch { return false; }
+function readFlag(key: string): boolean {
+  try { return localStorage.getItem(key) === '1'; } catch { return false; }
 }
 
 /** Whether the hub's Halloween event is on (the last known answer). */
-export function isEventOn(): boolean { return eventOn; }
+export function isEventOn(): boolean { return flags.halloween; }
+/** Whether the hub's Christmas event is on (the last known answer). */
+export function isChristmasOn(): boolean { return flags.christmas; }
 
-/** Runs when the event flag or the shown theme changes (the settings page repaints its note). */
+/** Runs when an event flag or the shown theme changes (the settings page repaints its note). */
 export function onThemeChange(fn: () => void): () => void {
   listeners.add(fn);
   return () => { listeners.delete(fn); };
 }
 
-/** Reads the event flag from the hub now, then every 10 minutes. A hub that can't be reached keeps the last answer. */
+/** Reads the event flags from the hub now, then every 10 minutes. A hub that can't be reached keeps the last answer. */
 export function startEventWatch(): void {
   if (watching) return;
   const poll = async (): Promise<void> => {
     try {
       const reply = await call<{ status: number; body: string }>('hub.get', { path: '/api/event' });
       if (reply.status !== 200) return;
-      const next = (JSON.parse(reply.body) as { halloween2026?: unknown }).halloween2026 === true;
-      try { localStorage.setItem(EVENT_KEY, next ? '1' : '0'); } catch { /* the flag just isn't remembered */ }
-      if (next !== eventOn) { eventOn = next; applyTheme(choice); }
+      const body = JSON.parse(reply.body) as { halloween2026?: unknown; christmas2026?: unknown };
+      const next: EventFlags = { halloween: body.halloween2026 === true, christmas: body.christmas2026 === true };
+      try { localStorage.setItem(HALLOWEEN_KEY, next.halloween ? '1' : '0'); localStorage.setItem(CHRISTMAS_KEY, next.christmas ? '1' : '0'); } catch { /* flags just aren't remembered */ }
+      if (next.halloween !== flags.halloween || next.christmas !== flags.christmas) { flags = next; applyTheme(choice); }
     } catch { /* offline: keep the last answer */ }
   };
   void poll();
   watching = window.setInterval(() => void poll(), EVENT_POLL_MS);
 }
 
-/** Shows the theme for a choice ('auto', 'classic' or 'halloween'). */
+/** Shows the theme for a choice ('auto', 'classic', 'halloween' or 'christmas'). */
 export function applyTheme(next: string): void {
   ensureStyle();
   choice = next;
-  const theme = effectiveTheme(eventOn, choice);
-  if (theme === 'halloween') document.documentElement.setAttribute('data-theme', 'halloween');
-  else document.documentElement.removeAttribute('data-theme');
+  const theme = effectiveTheme(flags, choice);
+  if (theme === 'classic') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', theme);
   // A hidden background video shouldn't keep decoding: the layer checks the theme in its playback rule.
   backgroundLayer()?.syncPlayback();
   for (const fn of listeners) { try { fn(); } catch { /* one bad listener */ } }

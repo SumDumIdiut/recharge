@@ -11,7 +11,7 @@ namespace Recharge.App.Settings
         /// <summary>A game folder the user chose; null means "use the detected one".</summary>
         public string? GamePath { get; set; }
         public bool SidebarCollapsed { get; set; }
-        /// <summary>"auto" (Halloween while the hub's event runs, else Classic), "classic" or "halloween".</summary>
+        /// <summary>"auto" (the running event's look, else Classic), "classic", "halloween" or "christmas" (owner-only).</summary>
         public string Theme { get; set; } = "auto";
         /// <summary>
         /// True once the theme was picked in the Automatic / Classic / Halloween picker. Older files saved "classic" as a plain default,
@@ -129,7 +129,7 @@ namespace Recharge.App.Settings
 
         private static AppSettings Normalize(AppSettings s)
         {
-            if ((s.Theme != "halloween" && s.Theme != "classic") || !s.ThemePicked) s.Theme = "auto";
+            if ((s.Theme != "halloween" && s.Theme != "classic" && s.Theme != "christmas") || !s.ThemePicked) s.Theme = "auto";
             if (s.UpdateChannel != "beta") s.UpdateChannel = "stable";
             if (string.IsNullOrWhiteSpace(s.GamePath)) s.GamePath = null;
             if (string.IsNullOrWhiteSpace(s.Background)) s.Background = null;

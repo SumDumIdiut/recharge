@@ -114,7 +114,9 @@ export function bannerDesc(b: BannerStyle): Desc {
   const classes = ['pb', 'pb-h-' + b.height, 'pb-pat-' + b.pattern, 'pb-anim-' + b.anim];
   const stops = b.colors.map((x) => color(x, '#1f3a2a'));
   const vars: Record<string, string> = {};
-  if (b.mode === 'gradient' && stops.length >= 2) vars['--pb-bg'] = gradient(b.angle, stops);
+  // The base fill shows on its own, and behind a picture (so transparent pictures reveal it, and the
+  // two layer together). A gradient base is used whenever there are 2+ stops and the fill is not plain colour.
+  if (b.mode !== 'color' && stops.length >= 2) vars['--pb-bg'] = gradient(b.angle, stops);
   else vars['--pb-bg'] = stops[0];
   vars['--pb-c1'] = stops[0];
   vars['--pb-c2'] = stops[1] ?? stops[0];

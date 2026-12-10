@@ -176,9 +176,9 @@ export function parseRoute(hash: string): ParsedRoute {
     }
     return base;
   }
-  // The Amplifier editor: #/amp/<folder> edits an installed map, #/amp/new starts a fresh one.
-  if (first === 'amp' && segments.length === 2) {
-    return { ...base, name: 'amp', page: 'amp', sidebar: 'library', params: { id: second } };
+  // The Amplifier editor (its own side tab): #/amp/<folder> edits an installed map, #/amp or #/amp/new starts a fresh one.
+  if (first === 'amp') {
+    return { ...base, name: 'amp', page: 'amp', sidebar: 'amp', params: { id: segments.length === 2 ? second : 'new' } };
   }
   if (first === 'community') {
     if (segments.length === 1) {

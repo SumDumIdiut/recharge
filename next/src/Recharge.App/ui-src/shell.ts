@@ -17,6 +17,7 @@ export interface NavEntry {
 const NAV: NavEntry[] = [
   { id: 'home', label: 'Home', icon: 'home', hash: '#/home' },
   { id: 'library', label: 'Library', icon: 'library', hash: '#/library' },
+  { id: 'amp', label: 'Amplifier', icon: 'amplifier', hash: '#/amp/new' },
   { id: 'community', label: 'Community', icon: 'community', hash: '#/community' },
   { id: 'notebook', label: 'Notebook', icon: 'notebook', hash: '#/notebook' },
 ];

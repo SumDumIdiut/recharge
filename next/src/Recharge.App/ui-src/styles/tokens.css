@@ -27,18 +27,6 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* The bean (U+1FAD8) is a 2021 emoji that older system emoji fonts (e.g. some Windows WebView2 builds)
-   lack, so it rendered as tofu. Bundle just that one colour glyph (subset of Noto Color Emoji) and limit
-   this face to that codepoint, so every 🫘 in the app shows a real bean on any platform. */
-@font-face {
-  font-family: 'BeanEmoji';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('../assets/fonts/bean.woff2') format('woff2');
-  unicode-range: U+1FAD8;
-}
-
 :root{
   --bg:#141414; --panel:#1c1c1c; --line:rgba(249,255,228,.14); --line-hi:rgba(249,255,228,.4);
   --text:#f9ffe4; --text-dim:rgba(249,255,228,.55); --green:#41f88d; --green-dim:rgba(65,248,141,.6);
@@ -64,7 +52,7 @@ html, body {
 }
 
 body {
-  font-family: 'VT323', 'BeanEmoji', ui-monospace, monospace;
+  font-family: 'VT323', ui-monospace, monospace;
   font-size: 19px;
   line-height: 1.35;
   background: var(--bg);

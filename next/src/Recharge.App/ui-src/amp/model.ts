@@ -33,7 +33,8 @@ export function toMapJson(map: AmpMap): Json {
   for (const c of CONTENT) c.toJson(map, sink);
 
   const out: Json = { formatVersion: 1, ...raw, name: map.name, description: map.description };
-  out.images = Array.isArray(raw.images) ? raw.images : [];
+  // the map's own uploaded images, by file name (the bytes live in the map's assets/ folder, written by the bridge on save)
+  out.images = map.images.map((i) => i.name);
   out.customImages = Array.isArray(raw.customImages) ? raw.customImages : [];
   out.levelOrigin = Array.isArray(raw.levelOrigin) ? raw.levelOrigin : [0, 9];
   out.player = { ...((raw.player as Json | undefined) ?? DEFAULT_PLAYER), ...sink.player };
@@ -78,6 +79,8 @@ export function fromMapJson(json: Json): AmpMap {
   const map = new AmpMap(typeof json.name === 'string' ? json.name : 'Untitled map');
   map.description = typeof json.description === 'string' ? json.description : '';
   map.raw = json;
+  // the map's own image file names; their data URLs (for drawing) are filled in later from the map's assets/ folder (pages/amp.ts)
+  if (Array.isArray(json.images)) map.images = (json.images as unknown[]).filter((n): n is string => typeof n === 'string' && n.length > 0).map((name) => ({ name, url: '' }));
   const amp = json.amp as { layerDefs?: EditorLayer[]; backdrop?: string; parallax?: boolean; hiddenGroups?: unknown; nodeDefs?: Record<string, unknown>; layers?: Record<string, Array<[string, unknown]>> } | undefined;
   if (amp?.nodeDefs) registerNodeDefs(amp.nodeDefs);
   if (amp && typeof amp.backdrop === 'string' && BACKDROPS.some((b) => b.id === amp.backdrop)) map.backdrop = amp.backdrop;

@@ -262,6 +262,10 @@ export function itemCard(item: Item): HTMLElement {
     media.appendChild(box);
     attachRenderedPreview(item, box, () => media.classList.add('has-img'));
   }
+  // Playlists: a small square in the corner with how many items it holds.
+  if (item.kind === 'playlists' && item.gallery.length > 0) {
+    media.appendChild(h('span', { className: 'card-count', text: String(item.gallery.length), title: item.gallery.length + ' items' }));
+  }
   card.appendChild(media);
 
   const body = h('div', { className: 'card-body' });
@@ -271,7 +275,8 @@ export function itemCard(item: Item): HTMLElement {
   else if (item.local) meta.appendChild(h('span', { className: 'author dim', text: 'Installed locally' }));
   body.appendChild(meta);
   const badges = h('div', { className: 'card-badges' });
-  badges.appendChild(h('span', { className: 'badge badge-kind kind-' + item.kind, text: KIND_LABEL[item.kind] }));
+  // Kind ("Skin"/"Map") tag stays off (the tab already says the kind), but installed/updatable/local
+  // items get a status label so you can tell at a glance what you already have.
   const status = statusBadge(item);
   if (status) badges.appendChild(status);
   body.appendChild(badges);

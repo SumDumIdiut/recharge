@@ -102,7 +102,7 @@ namespace Recharge.App.Settings
                         break;
                     case "theme":
                         string theme = Str(v, kv.Key) ?? "";
-                        if (theme != "auto" && theme != "classic" && theme != "halloween") throw new ArgumentException("theme must be auto, classic or halloween");
+                        if (theme != "auto" && theme != "classic" && theme != "halloween" && theme != "christmas") throw new ArgumentException("theme must be auto, classic, halloween or christmas");
                         s.Theme = theme;
                         s.ThemePicked = true;
                         break;

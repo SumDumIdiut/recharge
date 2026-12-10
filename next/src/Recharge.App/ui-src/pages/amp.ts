@@ -3,8 +3,6 @@ import { call, describeError } from '../bridge.js';
 import { h } from '../dom.js';
 import { go } from '../navigation.js';
 import { toast } from '../components/toast.js';
-import { modal } from '../components/modal.js';
-import { updateStatus } from '../settings/api.js';
 import { loadAtlas } from '../amp/atlas.js';
 import { AmpEditor } from '../amp/editor.js';
 import { demoMap } from '../amp/demo.js';
@@ -16,18 +14,7 @@ import { TOOLS } from '../amp/tools/index.js';
 import { clearPreviewCache } from '../amp/preview.js';
 import type { PageModule } from '../router.js';
 
-// The Amplifier is beta-only for now: on the stable channel it shows a "coming soon" dialog instead of opening.
-// Fails open (editor shown) if the channel can't be read, so beta is never blocked by a transient error.
-async function ampBetaOnly(): Promise<boolean> {
-  try {
-    const status = await updateStatus();
-    return status.channel !== 'beta';
-  } catch {
-    return false;
-  }
-}
-
-interface LoadResult { id: string; map: string }
+interface LoadResult { id: string; map: string; assets?: Record<string, string> }
 interface SaveResult { id: string }
 
 let teardown: (() => void) | null = null;
@@ -36,24 +23,16 @@ async function open(id: string | undefined): Promise<{ map: AmpMap; id: string |
   if (!id || id === 'new') return { map: emptyMap(), id: null };
   if (id === 'demo' || id === 'demo-play') return { map: demoMap(), id: null };
   const loaded = await call<LoadResult>('amp.load', { id });
-  return { map: fromMapJson(JSON.parse(loaded.map) as Record<string, unknown>), id: loaded.id };
+  const map = fromMapJson(JSON.parse(loaded.map) as Record<string, unknown>);
+  // fill each image's data URL (for drawing) from the bytes the bridge read out of the map's assets/ folder
+  if (loaded.assets) for (const img of map.images) { const url = loaded.assets[img.name]; if (url) img.url = url; }
+  return { map, id: loaded.id };
 }
 
 export const ampPage: PageModule = {
   title: 'Amplifier',
   async mount(el, route): Promise<void> {
     teardown?.();
-    // STABLE GATE: the Amplifier map maker is beta-only for now (full editor on beta).
-    if (await ampBetaOnly()) {
-      el.appendChild(h('p', { className: 'dim', text: 'The Amplifier map maker is coming to the stable release soon.' }));
-      modal({
-        title: 'Amplifier',
-        body: 'Only available in beta for now!',
-        actions: [{ label: 'OK', kind: 'primary' }],
-        onClose: () => go('#/library'),
-      });
-      return;
-    }
     let opened: { map: AmpMap; id: string | null };
     try {
       opened = await open(route.params.id);
@@ -117,7 +96,12 @@ export const ampPage: PageModule = {
       try {
         const name = nameInput.value.trim() || 'Untitled map';
         editor.map.name = name;
-        const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)) });
+        // freshly uploaded images (not yet on disk) ride along as base64; the bridge writes them to the map's assets/ folder
+        const assets = editor.map.images
+          .filter((i) => i.dirty && i.url)
+          .map((i) => ({ name: i.name, b64: i.url.slice(i.url.indexOf(',') + 1) }));
+        const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)), ...(assets.length ? { assets } : {}) });
+        for (const i of editor.map.images) i.dirty = false;
         if (!mapId) window.history.replaceState(null, '', '#/amp/' + encodeURIComponent(result.id));
         mapId = result.id;
         clearPreviewCache();

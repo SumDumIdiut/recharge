@@ -5,6 +5,16 @@ import type { Json } from './types.js';
 export type LayerData = Map<string, unknown>;
 export type MapListener = (layer: string, key: string, before: unknown, after: unknown) => void;
 
+/** One image the map carries in its own `assets/` folder, available as a brush and placed as a `customSprite`. */
+export interface ImageAsset {
+  /** The file name under the map's `assets/` folder; unique within the map. */
+  name: string;
+  /** A data URL for drawing it in the editor; when `dirty`, also the bytes to write on save. */
+  url: string;
+  /** True for a fresh upload whose bytes are not on disk yet (so a save writes them). */
+  dirty?: boolean;
+}
+
 export class AmpMap {
   name = 'Untitled map';
   description = '';
@@ -16,6 +26,8 @@ export class AmpMap {
   parallax = true;
   /** Group ids that start hidden in the game (a Show / Toggle trigger reveals them). Saved as the file's `hiddenGroups`. */
   hiddenGroups: string[] = [];
+  /** The map's own uploaded images (file name + a data URL for drawing). Their names save as the file's `images`; the bytes live in the map's `assets/` folder. */
+  images: ImageAsset[] = [];
   /** The loaded file, kept so what the Amplifier does not edit (player rules, music, other objects) is saved back untouched. */
   raw: Json | null = null;
   private listeners: MapListener[] = [];

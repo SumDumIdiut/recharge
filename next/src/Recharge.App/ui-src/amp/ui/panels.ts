@@ -15,12 +15,14 @@ import { parseNodesFile, serializeNodesFile } from '../nodes/io.js';
 import { h } from '../../dom.js';
 import { toast } from '../../components/toast.js';
 import { modal } from '../../components/modal.js';
+import { describeError } from '../../bridge.js';
 import { autotilePick, resolveCell, tileSet } from '../tiling.js';
 import { drawResolved } from '../tileart.js';
 import { BACKDROPS } from '../backdrop.js';
 import { decoImage, decoSprite, onDecoLoaded } from '../deco-art.js';
 import { VINES, vineImage, onVineLoaded } from '../vine-art.js';
 import { MOSS_TABLE, drawMossSprite, mossImage, onMossLoaded } from '../moss-art.js';
+import { addImageFile, imageElement, onImageLoaded, removeImage } from '../images.js';
 
 export interface Panel { el: HTMLElement; refresh(): void }
 
@@ -97,6 +99,18 @@ export function thumbCanvas(atlas: Atlas, brush: Brush, size = 40): HTMLCanvasEl
     const d = decoSprite(t.deco), img = d && decoImage(d.file);
     if (d && img) { const k = Math.min((size - 4) / d.w, (size - 4) / d.h); ctx.drawImage(img, (size - d.w * k) / 2, (size - d.h * k) / 2, d.w * k, d.h * k); }
     else if (d) { const off = onDecoLoaded(() => { if (decoImage(d.file)) { off(); ctx.fillStyle = '#1b1d20'; ctx.fillRect(0, 0, size, size); const im = decoImage(d.file) as HTMLImageElement, k = Math.min((size - 4) / d.w, (size - 4) / d.h); ctx.drawImage(im, (size - d.w * k) / 2, (size - d.h * k) / 2, d.w * k, d.h * k); } }); }
+  } else if (t.image) {
+    const url = t.image;
+    const fit = (): boolean => {
+      const img = imageElement(url);
+      if (!img || !img.naturalWidth) return false;
+      ctx.fillStyle = '#1b1d20'; ctx.fillRect(0, 0, size, size);
+      ctx.imageSmoothingEnabled = true;
+      const k = Math.min((size - 4) / img.naturalWidth, (size - 4) / img.naturalHeight);
+      ctx.drawImage(img, (size - img.naturalWidth * k) / 2, (size - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+      return true;
+    };
+    if (!fit()) { const off = onImageLoaded(() => { if (fit()) off(); }); }
   } else if (t.vine) {
     const v = VINES.find((x) => x.name === t.vine);
     const draw = (): boolean => {
@@ -199,10 +213,16 @@ export function brushPicker(editor: AmpEditor, atlas: Atlas): Panel {
           const node = h('button', { className: 'amp-brush', attrs: { type: 'button', title: b.label } }, thumbCanvas(atlas, b), h('span', { className: 'amp-brush-name', text: b.label }));
           node.addEventListener('click', () => editor.setBrush(c.id, b.id));
           if (c.id === 'nodes' && isCustomNode(b.id)) node.appendChild(customNodeControls(b.id, renderBrushes));
+          if (c.id === 'images') node.appendChild(imageControls(editor, b.id, renderBrushes));
           items.push({ content: c.id, brush: b, node });
           grid.appendChild(node);
         }
         list.appendChild(grid);
+      }
+      // Images are uploaded, not built in: show the section (with its upload button) even before the map has any.
+      if (c.id === 'images') {
+        if (!c.brushes.length) list.appendChild(h('div', { className: 'amp-group', text: 'Images' }));
+        list.appendChild(imageUploadRow(editor, renderBrushes));
       }
     }
     applyActive();
@@ -259,6 +279,50 @@ function customNodeControls(id: string, rebuild: () => void): HTMLElement {
     });
   }));
   return h('span', { className: 'amp-brush-acts' }, edit, del);
+}
+
+/** The "+ Add image" row: a hidden file input and the button that opens it; new uploads become brushes and are selected. */
+function imageUploadRow(editor: AmpEditor, rebuild: () => void): HTMLElement {
+  const input = h('input', { attrs: { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp,image/bmp', multiple: 'true' } }) as HTMLInputElement;
+  input.style.display = 'none';
+  const btn = h('button', { className: 'amp-new-node', attrs: { type: 'button', title: 'Upload an image from your computer to place in the map' }, text: '+ Add image' });
+  btn.addEventListener('click', () => input.click());
+  input.addEventListener('change', () => {
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (!files.length) return;
+    void (async (): Promise<void> => {
+      let added = 0, last = '';
+      for (const f of files) {
+        try { last = (await addImageFile(editor.map, f)).name; added++; }
+        catch (e) { toast('Could not add ' + f.name + ': ' + describeError(e), 'error'); }
+      }
+      if (!added) return;
+      editor.onChange();
+      rebuild();
+      editor.setBrush('images', last);
+      editor.redraw();
+      toast('Added ' + added + ' image' + (added === 1 ? '' : 's') + ' - click the map to place it', 'success');
+    })();
+  });
+  return h('div', { className: 'amp-node-actions' }, btn, input);
+}
+
+/** The remove affordance on an image brush. `rebuild` re-renders the picker. */
+function imageControls(editor: AmpEditor, name: string, rebuild: () => void): HTMLElement {
+  const stop = (fn: () => void) => (e: Event) => { e.stopPropagation(); e.preventDefault(); fn(); };
+  const del = h('span', { className: 'amp-brush-act amp-brush-del', attrs: { role: 'button', title: 'Remove this image from the map' }, text: '×' });
+  del.addEventListener('click', stop(() => {
+    modal({
+      title: 'Remove image',
+      body: h('div', { text: `Remove "${name}"? Anywhere it is placed in this map is removed too.` }),
+      actions: [
+        { label: 'Remove', kind: 'danger', onClick: () => { removeImage(editor.map, name); editor.onChange(); rebuild(); editor.redraw(); toast('Removed image', 'info'); return true; } },
+        { label: 'Cancel' },
+      ],
+    });
+  }));
+  return h('span', { className: 'amp-brush-acts' }, del);
 }
 
 /** Save this browser's custom nodes to a downloadable node file. */

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Recharge.App.Create;
 using Recharge.App.Library;
@@ -51,6 +52,84 @@ namespace Recharge.App.Amp
             File.WriteAllText(temp, mapJson);
             File.Move(temp, file, true);
             return Path.GetFileName(dir);
+        }
+
+        /// <summary>An uploaded image bigger than this is rejected (the editor caps it too).</summary>
+        public const int MaxAssetBytes = 8 * 1024 * 1024;
+
+        /// <summary>
+        /// Writes the map's own image files into its <c>assets/</c> folder (made if needed). Each name must be a plain
+        /// file name; a path separator or <c>..</c> is refused. Existing files of the same name are replaced atomically.
+        /// </summary>
+        public static void WriteAssets(string game, string id, IReadOnlyList<(string Name, byte[] Bytes)> assets)
+        {
+            if (assets == null || assets.Count == 0) return;
+            string dir = Path.Combine(CreateService.Child(MapsDir(game), id), "assets");
+            Directory.CreateDirectory(dir);
+            foreach (var (name, bytes) in assets)
+            {
+                string safe = SafeAssetName(name);
+                if (bytes.Length > MaxAssetBytes) throw new ArgumentException("image '" + safe + "' is too large");
+                string file = Path.Combine(dir, safe);
+                string temp = file + ".tmp-" + Environment.ProcessId;
+                File.WriteAllBytes(temp, bytes);
+                File.Move(temp, file, true);
+            }
+        }
+
+        /// <summary>The map's named image files as data URLs, for the editor to draw. Missing or unreadable files are skipped.</summary>
+        public static List<(string Name, string DataUrl)> ReadAssets(string game, string id, IEnumerable<string> names)
+        {
+            var result = new List<(string, string)>();
+            string dir = Path.Combine(CreateService.Child(MapsDir(game), id), "assets");
+            var seen = new HashSet<string>();
+            foreach (string name in names)
+            {
+                string safe;
+                try { safe = SafeAssetName(name); } catch { continue; }
+                if (!seen.Add(safe)) continue;
+                string file = Path.Combine(dir, safe);
+                if (!File.Exists(file)) continue;
+                try
+                {
+                    byte[] bytes = File.ReadAllBytes(file);
+                    result.Add((safe, "data:" + MimeOf(safe) + ";base64," + Convert.ToBase64String(bytes)));
+                }
+                catch { /* skip an unreadable asset */ }
+            }
+            return result;
+        }
+
+        private static string SafeAssetName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) throw new ArgumentException("an image has no name");
+            string n = Path.GetFileName(name);
+            if (n != name || n == "." || n == "..") throw new ArgumentException("bad image name: " + name);
+            return n;
+        }
+
+        private static string MimeOf(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            ".bmp" => "image/bmp",
+            _ => "application/octet-stream",
+        };
+
+        /// <summary>The image file names a map.json declares (its top-level <c>images</c> array), for loading their bytes.</summary>
+        public static List<string> ImageNames(string mapJson)
+        {
+            var names = new List<string>();
+            try
+            {
+                if (JsonFile.Parse(mapJson).Root is JsonObject obj && obj.TryGetValue("images", out JsonNode node) && node is JsonArray arr)
+                    foreach (JsonNode item in arr)
+                        if (item is JsonString s && !string.IsNullOrEmpty(s.Value)) names.Add(s.Value);
+            }
+            catch { /* a map with no readable images list just has none */ }
+            return names;
         }
 
         /// <summary>Maps bigger than this are not drawn as a thumbnail. A big hand-built level (tens of thousands of

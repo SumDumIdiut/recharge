@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Recharge.App.Amp;
 using Recharge.Core.Json;
@@ -19,9 +20,15 @@ namespace Recharge.App.Bridge
         {
             string game = GameFinder.Find() ?? throw new InvalidOperationException("IGTAP was not found");
             string id = Required(args, "id");
+            string map = AmpService.Load(game, id);
             var result = new JsonObject();
             result["id"] = new JsonString(id);
-            result["map"] = new JsonString(AmpService.Load(game, id));
+            result["map"] = new JsonString(map);
+            // the bytes of the map's own images, as data URLs the editor draws (map.json carries only their names)
+            var assets = new JsonObject();
+            foreach (var (name, dataUrl) in AmpService.ReadAssets(game, id, AmpService.ImageNames(map)))
+                assets[name] = new JsonString(dataUrl);
+            result["assets"] = assets;
             return Task.FromResult<JsonNode>(result);
         }
 
@@ -42,10 +49,30 @@ namespace Recharge.App.Bridge
             string game = GameFinder.Find() ?? throw new InvalidOperationException("IGTAP was not found");
             string? id = args.TryGetValue("id", out JsonNode node) && node is JsonString s && !string.IsNullOrEmpty(s.Value) ? s.Value : null;
             string folder = AmpService.Save(game, id, Required(args, "name"), Required(args, "map"));
+            // freshly uploaded images ride along as base64 and land in the map's assets/ folder
+            AmpService.WriteAssets(game, folder, ReadAssetArgs(args));
             Library.InstalledCache.Invalidate();
             var result = new JsonObject();
             result["id"] = new JsonString(folder);
             return Task.FromResult<JsonNode>(result);
+        }
+
+        /// <summary>The `assets` argument: a list of { name, b64 } the editor sends for images whose bytes are not on disk yet.</summary>
+        private static List<(string Name, byte[] Bytes)> ReadAssetArgs(JsonObject args)
+        {
+            var list = new List<(string, byte[])>();
+            if (!args.TryGetValue("assets", out JsonNode node) || node is not JsonArray arr) return list;
+            foreach (JsonNode item in arr)
+            {
+                if (item is not JsonObject obj) continue;
+                if (!obj.TryGetValue("name", out JsonNode n) || n is not JsonString name || string.IsNullOrEmpty(name.Value)) continue;
+                if (!obj.TryGetValue("b64", out JsonNode d) || d is not JsonString b64) continue;
+                byte[] bytes;
+                try { bytes = Convert.FromBase64String(b64.Value); }
+                catch (FormatException) { throw new ArgumentException("image '" + name.Value + "' is not valid base64"); }
+                list.Add((name.Value, bytes));
+            }
+            return list;
         }
 
         private static string Required(JsonObject args, string key)

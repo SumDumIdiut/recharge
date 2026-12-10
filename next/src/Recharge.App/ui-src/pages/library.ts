@@ -5,7 +5,6 @@ import { replace, closePanel, go } from '../navigation.js';
 import { setSearchText } from '../shell.js';
 import { pageTemplate, type PageTemplateElement } from '../components/page.js';
 import { tabs } from '../components/tabs.js';
-import { chips } from '../components/chips.js';
 import { selectControl } from '../components/select.js';
 import { skeletonCards } from '../components/skeleton.js';
 import { button } from '../components/button.js';
@@ -34,20 +33,16 @@ type State = { kind: Group; view: View | null; show: 'all' | Kind; sort: Sort; q
 
 interface GroupInfo { label: string; icon: string; kinds: Kind[]; views: View[]; empty: string }
 const GROUPS: Record<Group, GroupInfo> = {
-  maps: { label: 'Maps', icon: 'maps', kinds: ['maps'], views: ['installed', 'browse', 'updates'], empty: 'Maps you install show up here.' },
-  mods: { label: 'Mods', icon: 'mods', kinds: ['mods'], views: ['installed', 'browse', 'updates'], empty: 'Mods you install show up here.' },
-  skins: { label: 'Skins', icon: 'skins', kinds: ['skins'], views: ['installed', 'browse', 'updates'], empty: 'Skins you install show up here.' },
+  // One Browse view per kind: installed, updatable and browsable items all together (status shown on the card).
+  maps: { label: 'Maps', icon: 'maps', kinds: ['maps'], views: ['browse'], empty: 'Maps you install show up here.' },
+  mods: { label: 'Mods', icon: 'mods', kinds: ['mods'], views: ['browse'], empty: 'Mods you install show up here.' },
+  skins: { label: 'Skins', icon: 'skins', kinds: ['skins'], views: ['browse'], empty: 'Skins you install show up here.' },
+  backgrounds: { label: 'Backgrounds', icon: 'backgrounds', kinds: ['backgrounds', 'playlists'], views: ['browse'], empty: 'Backgrounds and playlists you install show up here.' },
   games: { label: 'Games', icon: 'gamepad', kinds: ['games'], views: ['browse'], empty: '' },
-  backgrounds: { label: 'Backgrounds', icon: 'backgrounds', kinds: ['backgrounds', 'playlists'], views: ['installed', 'browse', 'updates'], empty: 'Backgrounds and playlists you install show up here.' },
 };
 const GROUP_IDS = Object.keys(GROUPS) as Group[];
 const VIEW_LABEL: Record<View, string> = { installed: 'Installed', browse: 'Browse', updates: 'Updates', uploads: 'Your uploads' };
 const SORT_LABEL: Record<Sort, string> = { new: 'Newest', updated: 'Recently updated', name: 'Name A–Z', popular: 'Popular' };
-const SHOW_CHIPS: Array<{ value: string; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'backgrounds', label: 'Backgrounds' },
-  { value: 'playlists', label: 'Playlists' },
-];
 
 let uploads: { element: HTMLElement; ready: Promise<void>; filter(query: string): void; reload(): void } | null = null;
 
@@ -130,7 +125,12 @@ function modeItems(): Item[] {
   const kinds = groupKinds();
   if (currentView() === 'browse') {
     const out: Item[] = [];
-    for (const kind of kinds) for (const item of withStatus[kind] || []) if (!isEmbeddedMod(item)) out.push(item);
+    const seen = new Set<string>();
+    for (const kind of kinds) for (const item of withStatus[kind] || []) if (!isEmbeddedMod(item)) { out.push(item); seen.add(item.kind + ':' + item.id); }
+    // Local-only installed items (not on the hub) belong in the merged Browse too.
+    for (const item of installedItems(installed, lists)) {
+      if (item.local && kinds.includes(item.kind) && !seen.has(item.kind + ':' + item.id)) out.push(item);
+    }
     return out;
   }
   const mine = installedItems(installed, lists).filter((item) => kinds.includes(item.kind));
@@ -236,6 +236,33 @@ function installedCount(group: Group): number {
   return installed ? installedItems(installed, lists).filter((item) => GROUPS[group].kinds.includes(item.kind)).length : -1;
 }
 
+/** "Export template" as a small dropdown: download a starter skin sheet or an example mod to edit. */
+function exportTemplateMenu(): HTMLElement {
+  const EXPORTS: Record<string, string> = {
+    skins: HUB_BASE + '/api/skin-template',
+    mods: HUB_BASE + '/api/mod-template',
+  };
+  const wrap = selectControl(
+    [
+      { value: '', label: 'Export template' },
+      { value: 'skins', label: 'Example skin sheet' },
+      { value: 'mods', label: 'Example mod' },
+    ],
+    {
+      value: '',
+      onChange: (value) => {
+        const select = wrap.querySelector('select') as HTMLSelectElement | null;
+        if (select) select.selectedIndex = 0; // snap the label back to "Export template"
+        const url = EXPORTS[value];
+        if (url) call('open.url', { url }).catch((error) => toast(describeError(error), 'error'));
+      },
+    }
+  );
+  wrap.classList.add('export-menu');
+  wrap.title = 'Download a starter template to edit';
+  return wrap;
+}
+
 function renderBar(shown: number): void {
   const uploadsOn = state.view === 'uploads';
   const counts = GROUP_IDS.map((id) => availableCount(id, lists));
@@ -246,29 +273,22 @@ function renderBar(shown: number): void {
     ),
   ]);
   paintInto(actionsHost, 'a' + uploadsOn + state.kind, () => [
-    ...(state.kind === 'maps' && !uploadsOn
-      ? [button('New map', { kind: 'ghost', icon: 'plus', title: 'Make a new map in the Amplifier', onClick: () => go('#/amp/new') })]
-      : []),
-    ...(state.kind === 'skins' && !uploadsOn
-      ? [button('Export template', {
-          kind: 'ghost', icon: 'download', title: 'Download the blank skin sheet to edit',
-          onClick: () => { call('open.url', { url: HUB_BASE + '/api/skin-template' }).catch((error) => toast(describeError(error), 'error')); },
-        })]
-      : []),
+    // "New map" now lives in the Amplifier side tab; the bar keeps Export / Upload / Refresh.
+    ...(!uploadsOn ? [exportTemplateMenu()] : []),
     button('Upload', {
       kind: 'primary',
       icon: 'plus',
       title: 'Publish a mod, map or skin to the hub',
       onClick: () => startUpload(),
     }),
-    button(uploadsOn ? 'Back to library' : 'Your uploads', {
-      kind: 'ghost',
-      icon: uploadsOn ? 'chevron-left' : 'package',
-      onClick: () => {
-        state.view = uploadsOn ? null : 'uploads';
-        syncRoute();
-      },
-    }),
+    // "Your uploads" now lives in the account menu (your profile). Here we only offer the way back.
+    ...(uploadsOn
+      ? [button('Back to library', {
+          kind: 'ghost',
+          icon: 'chevron-left',
+          onClick: () => { state.view = null; syncRoute(); },
+        })]
+      : []),
     button('Refresh', {
       kind: 'ghost',
       icon: 'refresh',
@@ -298,9 +318,6 @@ function renderBar(shown: number): void {
         },
       })
       : h('span'),
-    ...(info.kinds.length > 1
-      ? [chips(SHOW_CHIPS, { value: state.show, onChange: (value) => { state.show = value as State['show']; syncRoute(); } })]
-      : []),
     h('div', { className: 'filter-spacer' }),
     h('span', { className: 'filter-count', text: shown + (shown === 1 ? ' item' : ' items') }),
     selectControl(
@@ -399,10 +416,10 @@ function renderSummary(): void {
   if (state.q) summary.appendChild(h('span', { className: 'summary-search', text: 'Search: ' + state.q }));
 }
 
-/** Installed when this kind has anything installed, else Browse. Decided once the installed scan is in. */
+/** One merged Browse view holds installed, updatable and browsable items together. */
 function resolveView(): void {
-  if (state.view || !installed) return;
-  state.view = installedCount(state.kind) > 0 ? 'installed' : 'browse';
+  if (state.view) return;
+  state.view = 'browse';
   lastList = { ...state };
   replace(baseRoute(state));
 }
@@ -610,12 +627,13 @@ export const libraryPage: PageModule = {
     kindHost = h('div', { className: 'kind-host' });
     filtersHost = h('div', { className: 'filter-line' });
     actionsHost = h('div', { className: 'bar-actions' });
+    // The kind tabs and the filter controls (count, sort, Export, Upload, Refresh) share one row.
+    const bar = h('div', { className: 'library-bar' }, kindHost, filtersHost);
     page = pageTemplate({
       title: 'Library',
       subtitle: route.isPanel ? 'Item details' : 'Your maps, mods, skins, games and backgrounds, and more from the hub.',
       onPanelClose: close,
-      tabs: kindHost,
-      filters: filtersHost,
+      tabs: bar,
     });
     summary = h('div', { className: 'library-summary' });
     listHost = h('div', { className: 'library-list' });

@@ -5,9 +5,7 @@ import { modal } from './components/modal.js';
 import type { UpdateStatus } from './settings/api.js';
 import {
   bulletText,
-  hintText,
   isBulletLine,
-  isHintLine,
   noteLines,
   readSeenBuild,
   shouldShowChangelog,
@@ -36,7 +34,6 @@ function notesBody(notes: string): HTMLElement {
   const body = h('div', { className: 'changelog-notes' });
   let list: HTMLElement | null = null;
   let paragraph: HTMLElement | null = null;
-  const hints: string[] = [];
   for (const line of noteLines(notes)) {
     if (!line.trim()) {
       list = null;
@@ -44,13 +41,6 @@ function notesBody(notes: string): HTMLElement {
       continue;
     }
     const text = isBulletLine(line) ? bulletText(line) : line.trim();
-    if (isHintLine(text)) {
-      // Held back and shown last, set apart (see below) — wherever it sat in the notes.
-      hints.push(hintText(text));
-      list = null;
-      paragraph = null;
-      continue;
-    }
     if (isBulletLine(line)) {
       paragraph = null;
       if (!list) {
@@ -68,10 +58,6 @@ function notesBody(notes: string): HTMLElement {
       }
       append(paragraph, [line]);
     }
-  }
-  // The hidden-hunt hint always sits at the very bottom, in dim italics.
-  for (const hint of hints) {
-    body.appendChild(h('p', { className: 'changelog-hint', text: hint }));
   }
   return body;
 }

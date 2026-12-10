@@ -100,7 +100,8 @@ export function cellArt(data: Uint8ClampedArray, w: number, h: number, row: numb
   // A sliver (a stray line across the cell) isn't a character either.
   if (maxX - minX + 1 < MIN_SIDE * (x1 - x0) || maxY - minY + 1 < MIN_SIDE * (y1 - y0)) return null;
   // Art filling the whole cell edge to edge is a picture or screenshot, not a character frame.
-  if (maxX - minX + 1 >= 0.95 * (x1 - x0) && maxY - minY + 1 >= 0.95 * (y1 - y0)) return null;
+  // (Tightly-drawn characters can nearly fill a cell, so only a near-total fill counts as a picture.)
+  if (maxX - minX + 1 >= 0.985 * (x1 - x0) && maxY - minY + 1 >= 0.985 * (y1 - y0)) return null;
   return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 
@@ -147,11 +148,123 @@ export function rowFrames(data: Uint8ClampedArray, w: number, h: number, row: nu
   return found.map((f) => ({ x: f.ox + minX, y: f.oy + minY, w: maxX - minX, h: maxY - minY }));
 }
 
+/**
+ * True when a loaded image is a Unity skin TEMPLATE SHEET (grid proportions + the magenta guide lines),
+ * as opposed to a plain cover picture. Used so a sheet whose character frame we could not cut is shown
+ * as a clean placeholder instead of raw - its magenta gutter grid must never appear as a thumbnail.
+ */
+export function looksLikeSheet(img: HTMLImageElement): boolean {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h || !gridFor(w, h)) return false;
+  try {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const step = 4 * Math.max(1, Math.floor((w * h) / 120000)); // sample ~120k pixels
+    let guides = 0;
+    for (let i = 0; i < data.length; i += step) {
+      if (isGuide(data[i], data[i + 1], data[i + 2], data[i + 3]) && ++guides > 40) return true;
+    }
+    return false;
+  } catch {
+    return false; // tainted canvas: assume not a sheet rather than block a real picture
+  }
+}
+
 /** The source rect fitted into a boxW × boxH box (aspect kept, centred), shrunk by `pad` on each side. */
 export function fitRect(src: Rect, boxW: number, boxH: number, pad = 0): { dx: number; dy: number; dw: number; dh: number } {
   const s = Math.min((boxW - 2 * pad) / src.w, (boxH - 2 * pad) / src.h);
   const dw = src.w * s, dh = src.h * s;
   return { dx: (boxW - dw) / 2, dy: (boxH - dh) / 2, dw, dh };
+}
+
+export interface SkinAnim { canvas: HTMLCanvasElement; stop: () => void }
+
+/**
+ * An ANIMATED skin preview: plays the liveliest animation row (the one with the most frames - usually Run or Idle)
+ * by cycling its aligned frames on a boxW × boxH canvas, crisp and nearest-neighbour. Returns { canvas, stop } -
+ * call stop() to cancel the loop when the view closes - or null when the sheet has no readable character frames.
+ */
+export function skinAnimator(img: HTMLImageElement, boxW: number, boxH: number, fps = 7): SkinAnim | null {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h) return null;
+  const work = document.createElement('canvas');
+  work.width = w; work.height = h;
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  if (!wctx) return null;
+  wctx.drawImage(img, 0, 0);
+  let frames: Rect[] = [];
+  try {
+    const px = wctx.getImageData(0, 0, w, h);
+    for (let r = 0; r < ROWS; r++) {
+      const rf = rowFrames(px.data, w, h, r); // keys flat backgrounds out of px.data in place
+      if (rf.length > frames.length) frames = rf;
+    }
+    if (frames.length) wctx.putImageData(px, 0, 0); // keep the keyed-out (transparent) background
+  } catch {
+    return null; // tainted canvas
+  }
+  if (!frames.length) return null;
+  const dpr = window.devicePixelRatio || 1;
+  const out = document.createElement('canvas');
+  out.width = Math.round(boxW * dpr);
+  out.height = Math.round(boxH * dpr);
+  out.className = 'skin-canvas';
+  const octx = out.getContext('2d');
+  if (!octx) return null;
+  octx.imageSmoothingEnabled = false;
+  // rowFrames gives every frame the same w/h (the row's union), so one fit box keeps the character steady.
+  const fit = fitRect({ x: 0, y: 0, w: frames[0].w, h: frames[0].h }, out.width, out.height, Math.round(out.height * 0.08));
+  const paint = (f: Rect): void => {
+    octx.clearRect(0, 0, out.width, out.height);
+    octx.drawImage(work, f.x, f.y, f.w, f.h, Math.round(fit.dx), Math.round(fit.dy), Math.round(fit.dw), Math.round(fit.dh));
+  };
+  if (frames.length < 2) { paint(frames[0]); return { canvas: out, stop: () => {} }; }
+  let i = 0, raf = 0, last = 0;
+  const interval = 1000 / Math.max(1, fps);
+  const tick = (t: number): void => {
+    if (!last || t - last >= interval) { last = t; paint(frames[i % frames.length]); i++; }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return { canvas: out, stop: () => { if (raf) cancelAnimationFrame(raf); } };
+}
+
+/**
+ * A wide horizontal film-strip sheet (e.g. the dash preview: equal frames laid left-to-right, each about as wide
+ * as the sheet is tall). Plays them crisp on a boxW × boxH canvas. Frame count = round(width / height) - the dash
+ * is 1562×132 = 12 frames. Returns { canvas, stop }, or null.
+ */
+export function filmStrip(img: HTMLImageElement, boxW: number, boxH: number, fps = 12): SkinAnim | null {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h) return null;
+  const frames = Math.max(1, Math.round(w / h));
+  const fw = w / frames;
+  const dpr = window.devicePixelRatio || 1;
+  const out = document.createElement('canvas');
+  out.width = Math.round(boxW * dpr);
+  out.height = Math.round(boxH * dpr);
+  out.className = 'skin-canvas';
+  const ctx = out.getContext('2d');
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = false;
+  const fit = fitRect({ x: 0, y: 0, w: fw, h: h }, out.width, out.height, Math.round(out.height * 0.06));
+  const paint = (i: number): void => {
+    ctx.clearRect(0, 0, out.width, out.height);
+    ctx.drawImage(img, Math.floor(i * fw), 0, Math.ceil(fw), h, Math.round(fit.dx), Math.round(fit.dy), Math.round(fit.dw), Math.round(fit.dh));
+  };
+  if (frames < 2) { paint(0); return { canvas: out, stop: () => {} }; }
+  let i = 0, last = 0, raf = 0;
+  const interval = 1000 / fps;
+  const tick = (t: number): void => {
+    if (!last || t - last >= interval) { last = t; paint(i % frames); i++; }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return { canvas: out, stop: () => { if (raf) cancelAnimationFrame(raf); } };
 }
 
 /**

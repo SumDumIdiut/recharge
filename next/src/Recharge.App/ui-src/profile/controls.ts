@@ -26,8 +26,10 @@ export function row(label: string, hint: string, control: Node, keywords = ''): 
 }
 
 export function group(title: string, ...rows: HTMLElement[]): HTMLElement {
-  const g = h('div', { className: 'pe-group', dataset: { group: title.toLowerCase() } });
-  g.appendChild(h('h3', { className: 'pe-group-title', text: title }));
+  // A collapsible dropdown section: fewer tabs, each holding tidy expandable groups.
+  const g = h('details', { className: 'pe-group', dataset: { group: title.toLowerCase() } }) as HTMLDetailsElement;
+  g.open = true;
+  g.appendChild(h('summary', { className: 'pe-group-title', text: title }));
   for (const r of rows) g.appendChild(r);
   return g;
 }

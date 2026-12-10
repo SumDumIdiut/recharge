@@ -16,7 +16,7 @@ import { panel, type Section } from '../settings/ui.js';
 import { go } from '../navigation.js';
 import type { Ctx } from './controls.js';
 import { extFromHub, hubFields } from './hubmap.js';
-import { CATEGORIES, resetCategory, type Env } from './panels.js';
+import { CATEGORIES, CAT_ALIAS, resetCategory, type Env } from './panels.js';
 import { renderProfile } from './page.js';
 import { styleName } from './render.js';
 import { primeStyle } from './store.js';
@@ -92,7 +92,9 @@ function start(root: HTMLElement, username: string, hub: Profile, loaded: Ext, s
   stash = null;
   // #/settings/profile?cat=banner opens a category directly; ?q=glow starts with a search (used by the snapshots).
   const hashQuery = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
-  let activeCat = CATEGORIES.some((c) => c.id === hashQuery.get('cat')) ? hashQuery.get('cat')! : 'presets';
+  const askedCat = hashQuery.get('cat') ?? '';
+  const resolvedCat = CAT_ALIAS[askedCat] ?? askedCat; // old sub-ids (avatar, banner...) point at their merged tab
+  let activeCat = CATEGORIES.some((c) => c.id === resolvedCat) ? resolvedCat : 'presets';
   let query = (hashQuery.get('q') ?? '').slice(0, 60);
   let lastKey = '';
   let lastAt = 0;
@@ -218,6 +220,7 @@ function start(root: HTMLElement, username: string, hub: Profile, loaded: Ext, s
           if (ok) groupAny = true;
         }
         g.hidden = !groupAny;
+        if (g instanceof HTMLDetailsElement) g.open = groupAny; // open the dropdowns that hold matches
         if (groupAny) catAny = true;
       }
       wrap.hidden = !catAny;

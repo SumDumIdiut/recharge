@@ -12,6 +12,7 @@ import { onDecoLoaded } from './deco-art.js';
 import { onMossLoaded } from './moss-art.js';
 import { onVineLoaded } from './vine-art.js';
 import { onCourseArtLoaded } from './course-view.js';
+import { onImageLoaded, setActiveImageMap } from './images.js';
 import { Camera } from './core/camera.js';
 import { History } from './core/history.js';
 import type { AmpMap } from './core/map.js';
@@ -59,6 +60,7 @@ export class AmpEditor {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
     this.map = map;
+    setActiveImageMap(map);
     this.atlas = atlas;
     this.cache = new ChunkCache(map, atlas);
     this.unsubscribe = map.onChange((layer, key) => this.changed(layer, key));
@@ -74,7 +76,7 @@ export class AmpEditor {
       select: (sel) => { this.state.selection = sel; this.state.multi = []; this.onState(); },
       setLayer: (id) => this.setLayer(id),
     };
-    this.unlisten.push(onBackdropLoaded(() => this.redraw()), onDecoLoaded(() => this.redraw()), onMossLoaded(() => this.redraw()), onVineLoaded(() => this.redraw()), onCourseArtLoaded(() => this.redraw()));
+    this.unlisten.push(onBackdropLoaded(() => this.redraw()), onDecoLoaded(() => this.redraw()), onMossLoaded(() => this.redraw()), onVineLoaded(() => this.redraw()), onCourseArtLoaded(() => this.redraw()), onImageLoaded(() => this.redraw()));
     this.playtest = this.makePlaytest();
     this.bind();
     this.observer = new ResizeObserver(() => this.resize());
@@ -106,6 +108,7 @@ export class AmpEditor {
   setMap(map: AmpMap): void {
     this.unsubscribe();
     this.map = map;
+    setActiveImageMap(map);
     this.api.map = map;
     this.cache.setMap(map);
     this.unsubscribe = map.onChange((layer, key) => this.changed(layer, key));
@@ -400,7 +403,9 @@ export class AmpEditor {
     // Overlay maps: the real game level, dimmed and non-editable, so the edits (erase/clone/hide) have context.
     if (this.baseCache && this.baseMap) {
       ctx.save();
-      ctx.globalAlpha = 0.5;
+      // The locked base level reads near its in-game brightness; your own edits (drawn at full alpha
+      // afterwards) still stand out as the editable layer. Was 0.5, which looked far too dark.
+      ctx.globalAlpha = 0.82;
       drawLive(env, this.baseMap, at, 32 * cam.zoom, 'under', cam.visible());
       this.baseCache.draw(ctx, cam);
       drawLive(env, this.baseMap, at, 32 * cam.zoom, 'over', cam.visible());
@@ -422,6 +427,7 @@ export class AmpEditor {
     this.observer?.disconnect();
     this.unsubscribe();
     this.playtest.stop();
+    setActiveImageMap(null);
     if (this.frame) cancelAnimationFrame(this.frame);
   }
 }

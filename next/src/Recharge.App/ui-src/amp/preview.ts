@@ -10,6 +10,8 @@ import type { DrawEnv } from './content/types.js';
 import { CELL, type Json } from './core/types.js';
 import { fromMapJson, mapBounds } from './model.js';
 import { drawCell, drawLive } from './render.js';
+import { loadBaseLevel } from './baseLevel.js';
+import type { AmpMap } from './core/map.js';
 
 export const PREVIEW_W = 320;
 export const PREVIEW_H = 180;
@@ -67,7 +69,7 @@ function whenBackdropReady(json: Json): Promise<void> {
 }
 
 /** Draw a map file's picture into a fresh canvas, fit to its content. Returns null when there is nothing to show. */
-export function renderPreviewCanvas(json: Json, atlas: Atlas, width = PREVIEW_W, height = PREVIEW_H): HTMLCanvasElement | null {
+export function renderPreviewCanvas(json: Json, atlas: Atlas, width = PREVIEW_W, height = PREVIEW_H, base?: AmpMap | null): HTMLCanvasElement | null {
   const cv = document.createElement('canvas');
   cv.width = width; cv.height = height;
   const ctx = cv.getContext('2d');
@@ -98,6 +100,19 @@ export function renderPreviewCanvas(json: Json, atlas: Atlas, width = PREVIEW_W,
   // the map's own backdrop behind everything (a named built-in; custom/unknown images keep the plain fill)
   const bg = backdropOf(json);
   if (bg) drawBackdrop(ctx, bg, ((b.x0 + b.x1) / 2) * CELL, ((b.y0 + b.y1) / 2) * CELL, scale / CELL, width, height, false);
+  // Overlay maps store only their edits; draw the real game level behind them (dimmed), same as the editor,
+  // so the preview isn't near-empty. Only within the framed window, so it stays cheap.
+  if (base && json.overlay === true) {
+    ctx.save();
+    ctx.globalAlpha = 0.82;
+    drawLive(env, base, at, size, 'under');
+    for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) {
+      const [sx, sy] = at(x, y);
+      drawCell(env, base, x, y, sx, sy, size);
+    }
+    drawLive(env, base, at, size, 'over');
+    ctx.restore();
+  }
   if (map) {
     drawLive(env, map, at, size, 'under');
     for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) {
@@ -141,7 +156,9 @@ export function mapPreviewUrl(id: string, revision: string, load: () => Promise<
       if (!json) return null;
       const atlas = await loadAtlas();
       await whenBackdropReady(json);
-      const cv = renderPreviewCanvas(json, atlas);
+      // Overlay maps need the base game behind them, like the editor; non-overlay maps skip this.
+      const base = json.overlay === true ? await loadBaseLevel() : null;
+      const cv = renderPreviewCanvas(json, atlas, PREVIEW_W, PREVIEW_H, base);
       return cv ? cv.toDataURL('image/png') : null;
     })().catch(() => null);
     cache.set(key, hit);

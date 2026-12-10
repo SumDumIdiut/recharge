@@ -171,7 +171,13 @@ a.pfeatured:hover { border-color: var(--pa); }
 .pe-cat-title { margin: 0; font-size: 26px; font-weight: 400; color: var(--green); }
 .pe-cat-body { display: flex; flex-direction: column; gap: 14px; }
 .pe-group { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--bg) 50%, transparent); }
+/* Collapsed dropdown: only the title shows; gap collapses so it reads as one bar. */
+details.pe-group:not([open]) { gap: 0; }
 .pe-group-title { margin: 0; font-size: 22px; font-weight: 400; color: var(--text); }
+summary.pe-group-title { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; user-select: none; }
+summary.pe-group-title::-webkit-details-marker { display: none; }
+summary.pe-group-title::after { content: '⌄'; font-size: 18px; color: var(--text-dim); transition: transform .15s ease; }
+details.pe-group:not([open]) > summary.pe-group-title::after { transform: rotate(-90deg); }
 .pe-row { display: flex; flex-direction: column; gap: 5px; }
 .pe-label { color: var(--text-dim); font-size: 18px; }
 .pe-hint { color: var(--text-dim); font-size: 16px; opacity: .8; }

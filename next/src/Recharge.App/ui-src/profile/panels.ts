@@ -45,6 +45,38 @@ const SINGULAR: Record<string, string> = { maps: 'map', mods: 'mod', skins: 'ski
 
 /* ---------------- pictures ---------------- */
 
+/**
+ * Shrink a picture before upload: downscale to maxDim and re-encode (WebP, JPEG fallback) to strip bloat.
+ * Animated GIFs are left untouched (compressing would flatten them). Returns the original if it does not help.
+ */
+async function compressImage(file: File, maxDim: number, quality = 0.85): Promise<File> {
+  if (file.type === 'image/gif') return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const w = image.naturalWidth, hgt = image.naturalHeight;
+    if (!w || !hgt) return file;
+    const scale = Math.min(1, maxDim / Math.max(w, hgt));
+    const outW = Math.max(1, Math.round(w * scale)), outH = Math.max(1, Math.round(hgt * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = outW; canvas.height = outH;
+    const g = canvas.getContext('2d');
+    if (!g) return file;
+    g.drawImage(image, 0, 0, outW, outH);
+    const type = canvas.toDataURL('image/webp').startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+    if (!blob || blob.size >= file.size) return file; // no win: keep the original
+    const ext = type === 'image/webp' ? '.webp' : '.jpg';
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + ext, { type });
+  } catch {
+    return file;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function pictureRow(env: Env, kind: 'avatar' | 'banner', label: string, maxBytes: number): HTMLElement {
   const box = h('div', { className: 'pe-inline' });
   const input = h('input', { attrs: { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp' } });
@@ -63,13 +95,15 @@ function pictureRow(env: Env, kind: 'avatar' | 'banner', label: string, maxBytes
     hubJson('DELETE', '/api/me/' + kind).then(() => { set(null); toast(label + ' removed.', 'success'); env.ctx.rebuild(); }, (e) => show(describeError(e))).finally(() => { remove.disabled = false; });
   } });
   input.addEventListener('change', () => {
-    const file = input.files && input.files[0];
+    const picked = input.files && input.files[0];
     input.value = '';
-    if (!file) return;
-    const problem = validateImages([file], 1, maxBytes);
+    if (!picked) return;
+    const problem = validateImages([picked], 1, maxBytes);
     if (problem) { show(problem); return; }
     show(null);
     pick.disabled = true;
+    // Compress before upload to strip bloat: avatars to 512px, banners to 1600px wide.
+    void compressImage(picked, kind === 'avatar' ? 512 : 1600).then((file) =>
     hubForm<{ avatar_url?: string; banner_url?: string }>('POST', '/api/me/' + kind, {}, [{ field: 'image', file }])
       .then((reply) => {
         const p = (kind === 'avatar' ? reply.avatar_url : reply.banner_url) || null;
@@ -78,7 +112,7 @@ function pictureRow(env: Env, kind: 'avatar' | 'banner', label: string, maxBytes
         toast(label + ' updated.', 'success');
         env.ctx.rebuild();
       }, (e) => show(describeError(e)))
-      .finally(() => { pick.disabled = false; });
+      .finally(() => { pick.disabled = false; }));
   });
   box.append(pick, remove, input, h('span', { className: 'dim', text: 'up to ' + Math.round(maxBytes / 1048576) + ' MB' }), message);
   return row(label + ' picture', 'Uploads straight to your Recharge account.', box, 'photo upload image');
@@ -116,23 +150,12 @@ async function avatarColors(path: string | null): Promise<string[] | null> {
 
 function presetsPanel(env: Env): HTMLElement[] {
   const { ctx } = env;
-  const actions = h('div', { className: 'pe-inline' });
-  actions.append(
-    button('Random look', { kind: 'secondary', icon: 'refresh', onClick: () => env.replace(applyPreset(ctx.get(), randomStyle())) }),
-    button('Match my avatar', { kind: 'secondary', icon: 'image', onClick: () => {
-      avatarColors(env.hub().author.avatar_url).then((colors) => {
-        if (!colors || colors.length === 0) { toast(env.hub().author.avatar_url ? 'Could not read colours from your avatar.' : 'Upload an avatar first.', 'error'); return; }
-        env.replace(applyPreset(ctx.get(), paletteStyle(colors)));
-        toast('Matched ' + colors.length + ' colours from your avatar.', 'success');
-      });
-    } })
-  );
+  // "Generation" (random Generate / Match-my-avatar) removed per the overhaul; the preset grid stays.
   const grid = h('div', { className: 'pe-presets' });
   // Your own signature presets first (only their owner sees them), then the shared ones.
   const mine = SIGNATURE_PRESETS.filter((x) => ownsStyle(x.owner, currentUser()?.username)).map((x) => x.preset as Preset);
   for (const preset of [...mine, ...PRESETS]) grid.appendChild(swatch(preset, ctx.get().theme.preset === preset.id, () => env.replace(applyPreset(ctx.get(), preset))));
   return [
-    group('Quick looks', row('Generate', 'Applies colours, effects, frame, banner and card in one go. Your words are never touched.', actions, 'random match avatar palette')),
     group('Theme presets (' + PRESETS.length + ')', row('Pick a preset', 'You can change anything afterwards.', grid, PRESETS.map((p) => p.label).join(' '))),
   ];
 }
@@ -246,6 +269,28 @@ function frameGrid(env: Env, set: (e: Ext, v: string) => void): HTMLElement {
   return row('Frame', FRAME_PICKER.length + ' frame styles. Each tile shows your avatar wearing it.', grid, 'ring border ' + FRAME_PICKER.map((f) => f.label).join(' '));
 }
 
+/** A visual ornament picker: each tile shows the avatar wearing that ornament (like the frame grid). */
+function ornamentGrid(env: Env): HTMLElement {
+  const { ctx } = env;
+  const current = (): string => ctx.get().avatar.ornament;
+  const grid = h('div', { className: 'pe-frames', attrs: { role: 'radiogroup', 'aria-label': 'Ornament' } });
+  const author = env.hub().author;
+  for (const o of ORNAMENTS) {
+    const on = o.value === current();
+    const b = h('button', { className: 'pe-frame' + (on ? ' is-on' : ''), title: o.label,
+      attrs: { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', 'aria-label': o.label } });
+    const style = { ...ctx.get().avatar, ornament: o.value };
+    b.appendChild(avatarNode({
+      username: author.username, frame: style.frame, frameColors: style.frameColors, nameColor: author.name_color,
+      avatarPath: author.avatar_url, size: 52, style, load: hubImage,
+    }));
+    b.appendChild(h('span', { className: 'pe-frame-name', text: o.label }));
+    b.addEventListener('click', () => { ctx.change((e) => { e.avatar.ornament = o.value; }); ctx.rebuild(); });
+    grid.appendChild(b);
+  }
+  return row('Ornament', ORNAMENTS.length - 1 + ' ornaments drawn around the frame on larger avatars. Each tile shows yours wearing it.', grid, 'crown halo ears horns sparkles antenna wreath flames star ornament');
+}
+
 function avatarPanel(env: Env): HTMLElement[] {
   const { ctx } = env;
   const a = (): Ext['avatar'] => ctx.get().avatar;
@@ -260,16 +305,15 @@ function avatarPanel(env: Env): HTMLElement[] {
   const count = frameColorCount(a().frame);
   for (let i = 0; i < count; i++) frameRows.push(plainColorRow(ctx, 'Frame colour ' + (i + 1), '', () => a().frameColors[i] ?? '#41f88d', (e, v) => { e.avatar.frameColors[i] = v; }, 'frame:' + i, 'ring color'));
   return [
-    group('Picture', pictureRow(env, 'avatar', 'Avatar', HUB_LIM.avatar),
+    group('Picture', pictureRow(env, 'avatar', 'Avatar', 16 * 1048576),
       sliderRow(ctx, 'Zoom', 'Crop: zoom in on your picture.', 100, 300, 5, '%', () => a().zoom, (e, v) => { e.avatar.zoom = v; }, 'av:zoom', 'crop scale'),
       sliderRow(ctx, 'Position across', '', 0, 100, 1, '%', () => a().x, (e, v) => { e.avatar.x = v; }, 'av:x', 'crop horizontal'),
       sliderRow(ctx, 'Position down', '', 0, 100, 1, '%', () => a().y, (e, v) => { e.avatar.y = v; }, 'av:y', 'crop vertical')),
     group('Shape and frame',
       segmentedRow(ctx, 'Shape', '', SHAPES, () => a().shape, (e, v) => { e.avatar.shape = v; }, 'hex hexagon diamond circle square'),
       ...frameRows,
-      segmentedRow(ctx, 'Glow', 'Neon makes a bright halo in the frame colour.', GLOWS, () => a().glow, (e, v) => { e.avatar.glow = v; }, 'neon shadow')),
-    group('Extras',
-      selectRow(ctx, 'Ornament', 'Drawn above or around the frame on larger avatars.', ORNAMENTS, () => a().ornament, (e, v) => { e.avatar.ornament = v; }, 'crown halo ears horns sparkles antenna wreath flames star'),
+      segmentedRow(ctx, 'Glow', 'Neon makes a bright halo in the frame colour.', GLOWS, () => a().glow, (e, v) => { e.avatar.glow = v; }, 'neon shadow'),
+      ornamentGrid(env),
       colorRow(ctx, 'Ornament colour', '', () => a().ornamentColor, (e, v) => { e.avatar.ornamentColor = v; }, '#e8c14b', 'av:orn', 'crown'),
       selectRow(ctx, 'Status marker', 'How your online status looks next to your avatar. Only friends who may see your presence get it.', STATUS_STYLES, () => a().status, (e, v) => { e.avatar.status = v; }, 'online dot presence')),
   ];
@@ -281,12 +325,14 @@ function bannerPanel(env: Env): HTMLElement[] {
   const { ctx } = env;
   const b = (): Ext['banner'] => ctx.get().banner;
   const base: HTMLElement[] = [
-    segmentedRow(ctx, 'Fill', 'A picture needs one uploaded below.', BANNER_MODES, () => b().mode, (e, v) => { e.banner.mode = v; if (v === 'gradient' && e.banner.colors.length < 2) e.banner.colors = [e.banner.colors[0], '#c63ed8']; }, 'solid gradient picture image', true),
+    segmentedRow(ctx, 'Fill', 'The base layer. A picture (uploaded below) sits on top of it, and the overlays stack over everything — mix them freely.', BANNER_MODES, () => b().mode, (e, v) => { e.banner.mode = v; if ((v === 'gradient' || v === 'image') && e.banner.colors.length < 2) e.banner.colors = [e.banner.colors[0] ?? '#1f3a2a', '#c63ed8']; }, 'solid gradient picture image', true),
   ];
+  // Solid base colour (plain fill). A picture mode still shows the gradient base below, so a solid picture base is set via equal stops.
   if (b().mode === 'color') base.push(plainColorRow(ctx, 'Banner colour', '', () => b().colors[0], (e, v) => { e.banner.colors[0] = v; }, 'ban:c0', 'color'));
-  if (b().mode === 'gradient') {
-    base.push(stopsRow(ctx, 'Gradient colours', 'Up to 3 stops.', () => b().colors, (e, v) => { e.banner.colors = v; }, 2, LIMITS.bannerStops, 'ban:stops', 'stops'));
-    base.push(sliderRow(ctx, 'Gradient angle', '', 0, 360, 5, '°', () => b().angle, (e, v) => { e.banner.angle = v; }, 'ban:angle', 'direction'));
+  // Gradient base: shown for Gradient and also for Picture, so a picture can sit over a gradient (or show it through transparency).
+  if (b().mode === 'gradient' || b().mode === 'image') {
+    base.push(stopsRow(ctx, 'Base colours', b().mode === 'image' ? 'The gradient behind the picture (shows through transparent pictures).' : 'Up to 3 stops.', () => b().colors, (e, v) => { e.banner.colors = v; }, 2, LIMITS.bannerStops, 'ban:stops', 'stops gradient base'));
+    base.push(sliderRow(ctx, 'Base angle', '', 0, 360, 5, '°', () => b().angle, (e, v) => { e.banner.angle = v; }, 'ban:angle', 'direction gradient'));
   }
   if (b().mode === 'image') {
     base.push(sliderRow(ctx, 'Picture zoom', '', 100, 300, 5, '%', () => b().imgZoom, (e, v) => { e.banner.imgZoom = v; }, 'ban:zoom', 'crop scale'));
@@ -583,32 +629,40 @@ function sharePanel(env: Env): HTMLElement[] {
   ];
 }
 
+/** Build several sub-panels into one tab (their groups become collapsible dropdowns). */
+const join = (...builders: Array<(env: Env) => HTMLElement[]>) => (env: Env): HTMLElement[] => builders.flatMap((b) => b(env));
+
+// Fewer tabs, more dropdowns: the ten old panels fold into four tabs, each a stack of dropdown groups.
 export const CATEGORIES: Category[] = [
   { id: 'presets', label: 'Presets', icon: 'sparkles', build: presetsPanel },
-  { id: 'name', label: 'Name', icon: 'user', build: namePanel },
-  { id: 'avatar', label: 'Avatar', icon: 'image', build: avatarPanel },
-  { id: 'banner', label: 'Banner', icon: 'image', build: bannerPanel },
-  { id: 'theme', label: 'Theme', icon: 'grid', build: themePanel },
-  { id: 'content', label: 'Content', icon: 'forum', build: contentPanel },
-  { id: 'showcase', label: 'Showcase', icon: 'package', build: showcasePanel },
-  { id: 'layout', label: 'Layout', icon: 'library', build: layoutPanel },
-  { id: 'privacy', label: 'Privacy', icon: 'info', build: privacyPanel },
-  { id: 'share', label: 'Share', icon: 'download', build: sharePanel },
+  { id: 'appearance', label: 'Appearance', icon: 'image', build: join(namePanel, avatarPanel, bannerPanel, themePanel) },
+  { id: 'profile', label: 'Profile', icon: 'forum', build: join(contentPanel, showcasePanel, layoutPanel) },
+  { id: 'privacy', label: 'Privacy & sharing', icon: 'info', build: join(privacyPanel, sharePanel) },
 ];
 
-/** What "Reset section" restores for each category (style only, never the other categories). */
+/** Old deep-link category ids (?cat=avatar) map to the merged tab that now holds them. */
+export const CAT_ALIAS: Record<string, string> = {
+  name: 'appearance', avatar: 'appearance', banner: 'appearance', theme: 'appearance',
+  content: 'profile', showcase: 'profile', layout: 'profile', share: 'privacy',
+};
+
+/** What "Reset section" restores for each tab (style only, never the other tabs). */
 export function resetCategory(ext: Ext, id: string): Ext {
   const d = defaultExt();
   const next = JSON.parse(JSON.stringify(ext)) as Ext;
   switch (id) {
     case 'presets': next.name = d.name; next.avatar = { ...d.avatar, zoom: ext.avatar.zoom, x: ext.avatar.x, y: ext.avatar.y }; next.banner = { ...d.banner, mode: ext.banner.mode === 'image' ? 'image' : d.banner.mode }; next.theme = d.theme; break;
-    case 'name': next.name = d.name; break;
-    case 'avatar': next.avatar = d.avatar; break;
-    case 'banner': next.banner = d.banner; break;
-    case 'theme': next.theme = { ...d.theme, preset: null }; break;
-    case 'content': next.content = { ...d.content, showcase: ext.content.showcase, featured: ext.content.featured }; break;
-    case 'showcase': next.content.showcase = []; next.content.featured = null; break;
-    case 'layout': next.sections = d.sections; next.stats = d.stats; break;
+    case 'appearance':
+      next.name = d.name;
+      next.avatar = d.avatar;
+      next.banner = d.banner;
+      next.theme = { ...d.theme, preset: null };
+      break;
+    case 'profile':
+      next.content = d.content;
+      next.sections = d.sections;
+      next.stats = d.stats;
+      break;
     case 'privacy': next.privacy = d.privacy; break;
     default: break;
   }

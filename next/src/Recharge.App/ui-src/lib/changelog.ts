@@ -55,19 +55,3 @@ export function isBulletLine(line: string): boolean {
 export function bulletText(line: string): string {
   return line.replace(/^\s*[-*•]\s+/, '').trim();
 }
-
-/** The bean mark; a note line that leads with it (or reads as the trees' whisper) is the hidden-hunt hint. */
-export const HINT_MARK = '\u{1FAD8}'; // 🫘
-
-/** A note is the hunt's hint when it leads with the bean mark, or speaks of the oldest trees' whisper. */
-export function isHintLine(text: string): boolean {
-  const t = text.trim();
-  return t.startsWith(HINT_MARK) || (/oldest trees/i.test(t) && /whisper/i.test(t));
-}
-
-/** The hint's display text: always led by the bean mark, however the note itself was written. */
-export function hintText(text: string): string {
-  let t = text.trim();
-  if (t.startsWith(HINT_MARK)) t = t.slice(HINT_MARK.length).trim();
-  return HINT_MARK + ' ' + t;
-}
