@@ -414,10 +414,23 @@ internal class HostPanelController : MonoBehaviour
 
 	private bool AllReady(MpNetworkManager mgr)
 	{
-		if (!_readyStates.TryGetValue(mgr.LocalPlayerId, out var self) || !self) return false;
+		// The host auto-readies and has no Unready button, so it always counts as ready (and this is
+		// robust against the host's own ready never echoing back - see SendReady).
+		bool selfReady = mgr.IsHost || (_readyStates.TryGetValue(mgr.LocalPlayerId, out var self) && self);
+		if (!selfReady) return false;
 		foreach (var p in mgr.LastSnapshotPlayers)
 			if (!_readyStates.TryGetValue(p.id, out var r) || !r) return false;
 		return true;
+	}
+
+	// Record our own ready state locally as well as broadcasting it: the relay only delivers game
+	// messages to OTHER players, so a sender never receives its own "ready" back. Without this the
+	// local player's _readyStates entry would stay unset and AllReady()/the roster never see us ready.
+	private void SendReady(MpNetworkManager mgr, bool ready)
+	{
+		if (mgr == null) return;
+		if (mgr.LocalPlayerId != 0) _readyStates[mgr.LocalPlayerId] = ready;
+		mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = ready });
 	}
 
 	private void RefreshMenu()
@@ -435,7 +448,7 @@ internal class HostPanelController : MonoBehaviour
 			if (mgr.PendingHostMapKind == "base") _selectedMapIndex = -2;
 			else if (mgr.PendingHostMapKind == "bside") _selectedMapIndex = -3;
 			mgr.PendingHostMapKind = null;
-			mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = true });
+			SendReady(mgr, true);
 		}
 
 		if (mgr != null && mgr.LocalPlayerId != 0 && mgr.LocalPlayerId != _lastKnownPlayerId)
@@ -445,7 +458,7 @@ internal class HostPanelController : MonoBehaviour
 			if (resumed)
 			{
 				_autoReadyTried = true;
-				mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = isHost || _localReadyIntent });
+				SendReady(mgr, isHost || _localReadyIntent);
 			}
 		}
 
@@ -515,7 +528,7 @@ internal class HostPanelController : MonoBehaviour
 			else
 			{
 				var sb = new System.Text.StringBuilder();
-				bool selfReady = _readyStates.TryGetValue(mgr.LocalPlayerId, out var sr) && sr;
+				bool selfReady = mgr.IsHost || (_readyStates.TryGetValue(mgr.LocalPlayerId, out var sr) && sr);
 				sb.Append("You: ").Append(selfReady ? "Ready" : "Waiting");
 				foreach (var p in mgr.LastSnapshotPlayers)
 				{
@@ -670,7 +683,7 @@ internal class HostPanelController : MonoBehaviour
 			if (_readyResendAccumulator >= ReadyResendInterval)
 			{
 				_readyResendAccumulator = 0f;
-				mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = mgr.IsHost || _localReadyIntent });
+				SendReady(mgr, mgr.IsHost || _localReadyIntent);
 			}
 			return;
 		}
@@ -917,7 +930,7 @@ internal class HostPanelController : MonoBehaviour
 		if (mgr == null || !mgr.InLobby) return;
 		bool currentlyReady = _readyStates.TryGetValue(mgr.LocalPlayerId, out var r) && r;
 		_localReadyIntent = !currentlyReady;
-		mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = !currentlyReady });
+		SendReady(mgr, !currentlyReady);
 		if (!currentlyReady) TryConsumePendingMapLoad();
 	}
 

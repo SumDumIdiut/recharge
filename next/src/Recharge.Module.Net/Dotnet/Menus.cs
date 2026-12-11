@@ -371,6 +371,9 @@ internal class MpPanelUI : MonoBehaviour
 	private GameObject _mapPickerSection;
 	private readonly List<GameObject> _mapPickerRows = new List<GameObject>();
 	private bool _showingMapPicker;
+	private int _mapPickerPage;
+	private int _lastPickerMapCount = -1;
+	private const int MapPickerPageSize = 5;
 
 	private GameObject _listBox;
 	private GameObject _listContent;
@@ -603,7 +606,7 @@ internal class MpPanelUI : MonoBehaviour
 		_lobbyNameField = CreateInputField(_mapPickerSection.transform, new Vector2(0, 150), new Vector2(440, 44), "Lobby name");
 		_lobbyNameField.characterLimit = 32;
 
-		var cancelGo = CloneButton(_mapPickerSection.transform, "CancelMapPicker", new Vector2(0, -195), new Vector2(280, 60), "Cancel");
+		var cancelGo = CloneButton(_mapPickerSection.transform, "CancelMapPicker", new Vector2(0, -195), new Vector2(160, 60), "Cancel");
 		cancelGo.GetComponent<Button>().onClick.AddListener(() => _showingMapPicker = false);
 
 		_mapPickerSection.SetActive(false);
@@ -618,13 +621,40 @@ internal class MpPanelUI : MonoBehaviour
 		if (MpMapLibrary.HasBSide) entries.Add(("B-Side", -2));
 		for (int i = 0; i < _hostableMaps.Count; i++) entries.Add((_hostableMaps[i].Name, i));
 
-		float y = 90f;
-		const float rowSpacing = 56f;
-		for (int i = 0; i < entries.Count; i++)
+		// Page the list so it never overruns the Cancel/pager buttons at the bottom (MapPickerPageSize per page).
+		int pageCount = Mathf.Max(1, (entries.Count + MapPickerPageSize - 1) / MapPickerPageSize);
+		_mapPickerPage = Mathf.Clamp(_mapPickerPage, 0, pageCount - 1);
+		int start = _mapPickerPage * MapPickerPageSize;
+		int end = Mathf.Min(start + MapPickerPageSize, entries.Count);
+
+		float y = 88f;
+		const float rowSpacing = 50f;
+		for (int i = start; i < end; i++)
 		{
-			if (i > 0) _mapPickerRows.Add(PanelWidgets.CreateDivider(_mapPickerSection.transform, new Vector2(0, y + rowSpacing / 2f), 400));
+			if (i > start) _mapPickerRows.Add(PanelWidgets.CreateDivider(_mapPickerSection.transform, new Vector2(0, y + rowSpacing / 2f), 400));
 			_mapPickerRows.Add(CreateMapPickerRow(new Vector2(0, y), entries[i].Label, entries[i].MapIndex));
 			y -= rowSpacing;
+		}
+
+		// Pager: "Page X / Y" above a < Prev / Next > pair that flanks the (now narrower) Cancel button.
+		if (pageCount > 1)
+		{
+			var pageLabel = PanelWidgets.CreateLabel(_mapPickerSection.transform, _font, new Vector2(0, -150), new Vector2(200, 26), $"Page {_mapPickerPage + 1} / {pageCount}");
+			pageLabel.alignment = TextAlignmentOptions.Center;
+			pageLabel.fontSize = 16;
+			_mapPickerRows.Add(pageLabel.gameObject);
+
+			var prev = CloneButton(_mapPickerSection.transform, "MapPickerPrev", new Vector2(-175, -195), new Vector2(150, 60), "< Prev");
+			var prevBtn = prev.GetComponent<Button>();
+			prevBtn.interactable = _mapPickerPage > 0;
+			prevBtn.onClick.AddListener(() => { _mapPickerPage--; RefreshMapPickerRows(); });
+			_mapPickerRows.Add(prev);
+
+			var next = CloneButton(_mapPickerSection.transform, "MapPickerNext", new Vector2(175, -195), new Vector2(150, 60), "Next >");
+			var nextBtn = next.GetComponent<Button>();
+			nextBtn.interactable = _mapPickerPage < pageCount - 1;
+			nextBtn.onClick.AddListener(() => { _mapPickerPage++; RefreshMapPickerRows(); });
+			_mapPickerRows.Add(next);
 		}
 	}
 
@@ -659,6 +689,8 @@ internal class MpPanelUI : MonoBehaviour
 	private void OnHostButtonClicked()
 	{
 		_showingMapPicker = true;
+		_mapPickerPage = 0;
+		_lastPickerMapCount = _hostableMaps.Count;
 		RefreshMapPickerRows();
 	}
 
@@ -758,6 +790,12 @@ internal class MpPanelUI : MonoBehaviour
 
 		if (!browseView)
 		{
+			// Re-render the picker when the async map list finishes loading (or changes) so late-loaded maps page in.
+			if (_showingMapPicker && _hostableMaps.Count != _lastPickerMapCount)
+			{
+				_lastPickerMapCount = _hostableMaps.Count;
+				RefreshMapPickerRows();
+			}
 			if (inLobby && !_showingMapPicker)
 			{
 				_inLobbyLabel.text = "In lobby: " + mgr.CurrentLobbyName;

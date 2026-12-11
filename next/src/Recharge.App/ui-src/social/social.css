@@ -33,59 +33,6 @@
 .messages { flex-direction: row; gap: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--hl); height: calc(100vh - 185px); min-height: 380px; overflow: hidden; }
 .conv-list { width: 320px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--bg) 35%, var(--panel)); }
 
-/* Servers rail: home, one tile per server, and a new-server button pinned to the bottom. */
-.server-rail { width: 76px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 6px; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 55%, var(--panel)); overflow-y: auto; min-height: 0; }
-.rail-btn { flex: none; width: 60px; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 5px 2px; border: 0; border-radius: 12px; background: transparent; color: var(--text-dim); font: inherit; cursor: pointer; }
-.rail-btn:hover, .rail-btn:focus-visible { background: var(--hover); color: var(--text); }
-.rail-btn.is-on { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
-.rail-btn svg { flex: none; }
-.rail-label { max-width: 100%; font-size: 12px; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-sep { flex: none; width: 32px; height: 1px; background: var(--line); }
-.rail-add { margin-top: auto; }
-.server-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--sz, 40px); height: var(--sz, 40px); border-radius: 50%; color: #fff; background: linear-gradient(135deg, var(--gc, var(--green)), color-mix(in srgb, var(--gc, var(--green)) 55%, #000)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
-.server-tile.has-avatar { overflow: hidden; background: var(--hover); }
-.server-tile img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-.server-initials { font-size: calc(var(--sz, 40px) * .38); font-weight: 600; line-height: 1; }
-
-/* Channel list (replaces the conversation list while a server is active). */
-.channel-top { gap: 6px; }
-.channel-top .conv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.channel-sub { font-size: 15px; }
-.channel-items { padding: 6px 8px; }
-.channel-serverbar .conv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* Discord-style collapsible category headers. */
-.channel-cat { display: flex; align-items: center; gap: 2px; padding: 14px 6px 4px; }
-.channel-cat-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; text-align: left; cursor: pointer; padding: 2px 2px; }
-.channel-cat-toggle:hover { color: var(--text); }
-.channel-cat-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.channel-cat-caret { flex: none; display: inline-flex; width: 16px; }
-.channel-cat-add { flex: none; width: 24px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--text-dim); opacity: .6; }
-.channel-cat:hover .channel-cat-add, .channel-cat-add:focus-visible { opacity: 1; }
-.channel-cat-add:hover { opacity: 1; color: var(--text); background: var(--hover); }
-
-/* Channel rows: rounded, border-less, muted until hover/active (Discord feel). */
-.channel-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; margin: 1px 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font: inherit; font-size: 19px; text-align: left; cursor: pointer; }
-.channel-item:hover, .channel-item:focus-visible { background: var(--hover); color: var(--text); }
-.channel-item.is-on { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--text); box-shadow: inset 3px 0 0 var(--green); }
-.channel-hash { flex: none; width: 18px; font-size: 20px; display: inline-flex; align-items: center; justify-content: center; }
-.channel-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
-/* Connected members under a voice channel. */
-.channel-voice-roster { list-style: none; margin: 0 0 2px; padding: 0 0 0 14px; display: flex; flex-direction: column; gap: 1px; }
-.channel-voice-member { display: flex; align-items: center; gap: 7px; padding: 3px 10px; border-radius: 8px; color: var(--text-dim); font-size: 16px; }
-.channel-voice-member:hover { background: var(--hover); }
-.channel-voice-member .msg-av { flex: none; }
-.channel-voice-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.channel-voice-member svg { flex: none; margin-left: auto; color: var(--text-dim); }
-.channel-voice-spk { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--text-dim) 60%, transparent); flex: none; }
-.channel-voice-member.is-speaking { color: var(--green); }
-.channel-voice-member.is-speaking .channel-voice-spk { background: var(--green); box-shadow: 0 0 6px var(--green); }
-.channel-voice-member.is-muted { opacity: .65; }
-.thread-hash { font-size: 26px; }
-.thread-channel-name { font-size: 22px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.channel-actions { display: flex; gap: 6px; flex: none; margin-left: auto; }
-.channel-action { height: 28px; font-size: 16px; padding: 0 8px; }
 .conv-pane { background: var(--panel); }
 .conv-top { padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
 .conv-titlebar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -291,9 +238,6 @@
 
 @media (max-width: 860px) {
   .messages { height: calc(100vh - 200px); }
-  .server-rail { width: 62px; padding: 8px 4px; gap: 6px; }
-  .rail-btn { width: 52px; min-height: 50px; }
-  .rail-label { display: none; }
   .conv-list { width: auto; flex: 1; min-width: 0; border-right: 0; }
   .messages.is-thread .conv-list, .messages:not(.is-thread) .conv-pane { display: none; }
   .thread-back { display: inline-block; }
@@ -333,54 +277,12 @@
 .msg-tick-left { position: absolute; left: 16px; bottom: 1px; width: 40px; display: flex; align-items: center; justify-content: center; color: var(--green); pointer-events: none; }
 .msg-tick-left.is-seen svg:last-child { margin-left: -7px; }
 
-/* Voice rooms — participant grid and call controls, in the same surface as the thread. */
 .conv-title-actions { display: flex; gap: 6px; flex: none; }
-.channel-item.is-voice .channel-hash { display: inline-flex; align-items: center; }
 .channel-hash > svg { display: block; }
-.voice-room { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.voice-notice { margin: 0; padding: 8px 16px; font-size: 17px; color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); border-bottom: 1px solid var(--line); }
-.voice-notice[hidden] { display: none; }
-.voice-tiles { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-content: start; gap: 14px; padding: 18px; }
-.voice-empty { grid-column: 1 / -1; margin: auto; text-align: center; }
-.voice-tile { position: relative; min-width: 0; min-height: 140px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px solid transparent; border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow-1); text-align: center; }
-.voice-tile.is-me { background: color-mix(in srgb, var(--green) 8%, var(--bg)); }
-.voice-tile.is-speaking { border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent); }
-.voice-tile .msg-av { --sz: 64px; }
-.voice-person { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.voice-name { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.voice-state { font-size: 15px; }
-.voice-media { display: block; width: 100%; border-radius: var(--radius-sm); background: #000; }
-.voice-media-mic { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.voice-cam { max-height: 220px; object-fit: contain; }
-.voice-controls { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 22%, var(--panel)); }
-.voice-controls .btn { height: 36px; }
-.voice-hint { font-size: 17px; }
 
-/* DM/group calls: same room docked over the thread; header buttons sit at the right. */
-.conv-pane { position: relative; }
-.thread-call-actions { margin-left: auto; display: flex; gap: 6px; flex: none; }
-.thread-call-actions .btn { height: 32px; padding: 0 10px; }
-.call-dock { position: absolute; inset: 70px 14px auto 14px; z-index: 6; max-height: calc(100% - 86px); min-height: 260px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-hi); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-2); }
-.call-dock[hidden] { display: none; }
-.call-prompt { pointer-events: auto; width: 360px; padding: 14px; display: flex; flex-direction: column; gap: 12px; border: 2px solid var(--green); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-2); animation: call-pulse 1.6s ease-in-out infinite; }
-.call-info { display: flex; align-items: center; gap: 12px; }
-.call-text { display: flex; flex-direction: column; gap: 2px; font-size: 17px; }
-.call-actions { display: flex; justify-content: flex-end; gap: 8px; }
-@keyframes call-pulse { 50% { border-color: var(--green-dim); } }
 @media (max-width: 860px) {
-  .voice-tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); padding: 12px; }
   .conv-title-actions { flex-wrap: wrap; }
 }
-
-/* Channel-list header buttons (New category, Server settings). */
-.channel-head-btn { flex: none; width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; color: var(--text-dim); }
-.channel-head-btn:hover { color: var(--text); background: var(--hover); }
-
-/* Text/voice choice in the New channel dialog. */
-.channel-kind-seg { display: flex; gap: 8px; }
-.channel-kind-seg .seg { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text-dim); font: inherit; font-size: 18px; cursor: pointer; }
-.channel-kind-seg .seg:hover { color: var(--text); background: var(--hover); }
-.channel-kind-seg .seg.is-on { border-color: var(--green); color: var(--text); background: color-mix(in srgb, var(--green) 14%, transparent); }
 
 /* Server settings modal. */
 .server-settings { display: flex; flex-direction: column; gap: 22px; max-height: min(70vh, 640px); overflow-y: auto; }
@@ -415,24 +317,3 @@
 .settings-emoji-add-row { display: flex; gap: 8px; align-items: center; }
 .settings-emoji-add-row .input { flex: 1; }
 
-/* Member list on the right of a server channel (Discord-style, grouped by role). */
-.member-pane { width: 240px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 8px; gap: 1px; background: color-mix(in srgb, var(--bg) 35%, var(--panel)); }
-.member-pane[hidden] { display: none; }
-.member-pane-head { font-size: 14px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-dim); padding: 6px 8px 2px; }
-.member-pane-cat { font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--text-dim); padding: 12px 8px 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.member-pane-row { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 8px; color: var(--text); text-decoration: none; }
-.member-pane-row:hover { background: var(--hover); }
-.member-pane-row.is-off { opacity: .5; }
-.member-pane-av { position: relative; flex: none; display: inline-flex; }
-.member-pane-dot { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border: 2px solid var(--panel); }
-.member-pane-name { font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.member-pane-badge { margin-left: auto; flex: none; }
-
-@media (max-width: 1100px) { .member-pane { display: none; } }
-
-/* Right-click context menu (channel options). */
-.ctx-menu { position: fixed; z-index: 70; min-width: 170px; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--line-hi); border-radius: var(--radius-sm); background: var(--panel); box-shadow: var(--shadow-1, 0 8px 24px rgba(0,0,0,.4)); }
-.ctx-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 18px; cursor: pointer; }
-.ctx-item:hover, .ctx-item:focus-visible { background: var(--hover); }
-.ctx-item.is-danger { color: var(--danger); }
-.ctx-item.is-danger:hover { background: color-mix(in srgb, var(--danger) 16%, transparent); }

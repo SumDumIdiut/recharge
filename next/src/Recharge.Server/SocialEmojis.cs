@@ -68,14 +68,7 @@ namespace Recharge.Server
                 _arsenals.Put(key, new ArsenalRec { UserId = key, Shortcodes = next });
         }
 
-        /// <summary>Union a server's emoji shortcodes into a member's arsenal (kept forever, even after leaving).</summary>
-        private void GrantServerEmojis(string userKey, string serverId)
-        {
-            string[] codes = _serverEmojis.Items.Values.Where(e => e.ServerId == serverId).Select(e => e.Shortcode).ToArray();
-            if (codes.Length > 0) AddToArsenalLocked(userKey, codes);
-        }
-
-        /// <summary>The caller's arsenal: the emoji their picker offers (own uploads + everything from servers they have joined).</summary>
+        /// <summary>The caller's arsenal: the emoji their picker offers (their own uploads).</summary>
         public object[] MyArsenal(string meName)
         {
             lock (_gate)
@@ -84,48 +77,6 @@ namespace Recharge.Server
                 string[] codes = _arsenals.TryGet(me, out ArsenalRec? a) ? a.Shortcodes : Array.Empty<string>();
                 return codes.Where(sc => _emojis.TryGet(sc, out _)).OrderBy(sc => sc, StringComparer.Ordinal)
                     .Select(sc => { _emojis.TryGet(sc, out EmojiRec? e); return (object)new { shortcode = sc, url = MediaUrl(e!.Media) }; }).ToArray();
-            }
-        }
-
-        // ---- a server's emoji set ----
-        /// <summary>A server's emoji set (members may view; used by server settings and to show what joining grants).</summary>
-        public object[] ServerEmojis(string meName, string id)
-        {
-            lock (_gate)
-            {
-                ServerRec s = ServerFor(Norm(meName), id);
-                return _serverEmojis.Items.Values.Where(e => e.ServerId == s.Id)
-                    .Where(e => _emojis.TryGet(e.Shortcode, out _)).OrderBy(e => e.Shortcode, StringComparer.Ordinal)
-                    .Select(e => { _emojis.TryGet(e.Shortcode, out EmojiRec? r); return (object)new { shortcode = e.Shortcode, url = MediaUrl(r!.Media) }; }).ToArray();
-            }
-        }
-
-        /// <summary>Add an emoji to a server (owner/admin): registers it, links it to the server, and grants it to every current member's arsenal.</summary>
-        public object AddServerEmoji(string meName, string id, string? shortcode, string? mime, string? dataBase64)
-        {
-            lock (_gate)
-            {
-                string me = Norm(meName);
-                ServerRec s = ManagedServerFor(me, id);
-                EmojiRec e = RegisterEmojiLocked(me, shortcode, dataBase64);
-                _serverEmojis.Put(s.Id + "|" + e.Shortcode, new ServerEmojiRec { ServerId = s.Id, Shortcode = e.Shortcode });
-                foreach (string member in s.Members.Distinct()) AddToArsenalLocked(member, e.Shortcode);
-                PushServer(s);
-                return new { shortcode = e.Shortcode, url = MediaUrl(e.Media) };
-            }
-        }
-
-        /// <summary>Remove an emoji from a server's set (owner/admin). Members who already unlocked it keep it in their arsenal.</summary>
-        public object RemoveServerEmoji(string meName, string id, string shortcode)
-        {
-            lock (_gate)
-            {
-                ServerRec s = ManagedServerFor(Norm(meName), id);
-                string sc = (shortcode ?? "").Trim().ToLowerInvariant();
-                if (!_serverEmojis.TryGet(s.Id + "|" + sc, out _)) throw new SocialException(404, "That emoji is not on this server.");
-                _serverEmojis.Remove(s.Id + "|" + sc);
-                PushServer(s);
-                return new { status = "removed", shortcode = sc };
             }
         }
 

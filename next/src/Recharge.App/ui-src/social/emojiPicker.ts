@@ -55,7 +55,7 @@ export function emojiPopover(onPick: (value: string, custom?: CustomEmoji) => vo
     uploadBox.hidden = tabName !== 'Custom';
     if (tabName === 'Custom') {
       if (ARSENAL.length === 0) {
-        grid.appendChild(h('p', { className: 'emoji-empty dim', text: 'No custom emoji yet — upload one, or join a server to collect its emoji' }));
+        grid.appendChild(h('p', { className: 'emoji-empty dim', text: 'No custom emoji yet — upload one to add it here' }));
         return;
       }
       for (const custom of ARSENAL) {

@@ -27,18 +27,6 @@ namespace Recharge.App.Bridge
                 r["base"] = new JsonString(Recharge.App.Social.SocialPaths.BaseUrl);
                 return Task.FromResult<JsonNode>(r);
             });
-            // Raw signaling frames (voice.join/publish/update/leave, call.decline). The UI sends both the flat frame
-            // and a nested "frame" copy; either shape works. A false "sent" means the socket isn't up (yet).
-            registry.Register("social.send", args =>
-            {
-                if (!args.TryGetValue("frame", out JsonNode nested) || nested is not JsonObject frame)
-                {
-                    frame = args;
-                }
-                var r = new JsonObject();
-                r["sent"] = hub().TrySend(frame) ? JsonBool.True : JsonBool.False;
-                return Task.FromResult<JsonNode>(r);
-            });
             registry.Register("social.watch", args =>
             {
                 bool on = args.TryGetValue("on", out JsonNode n) && n is JsonBool b && b.Value;

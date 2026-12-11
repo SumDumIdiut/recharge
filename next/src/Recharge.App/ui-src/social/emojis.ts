@@ -10,7 +10,7 @@ export interface CustomEmoji { shortcode: string; url: string }
 // The full registry: every emoji that exists, so any :shortcode: renders for everyone.
 export const CUSTOM_EMOJIS: CustomEmoji[] = [];
 export const customByShort: Map<string, CustomEmoji> = new Map();
-// The caller's arsenal: the subset their picker offers (own uploads + emoji unlocked by joining servers).
+// The caller's arsenal: the subset their picker offers (their own uploads).
 export const ARSENAL: CustomEmoji[] = [];
 
 const listeners = new Set<() => void>();
