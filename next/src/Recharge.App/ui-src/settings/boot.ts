@@ -1,5 +1,6 @@
 import { getSettings } from './api.js';
 import { applyAll, applyTheme, startEventWatch } from './theme.js';
+import { initEventMusic } from './eventMusic.js';
 import { applyNavAnim } from './navAnim.js';
 import { setSidebarCollapsed } from '../shell.js';
 
@@ -8,6 +9,7 @@ export async function bootSettings(): Promise<void> {
   applyTheme('auto');
   applyNavAnim();
   startEventWatch();
+  initEventMusic();
   try {
     const settings = await getSettings();
     if (settings.sidebarCollapsed) setSidebarCollapsed(true);
