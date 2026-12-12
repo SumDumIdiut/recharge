@@ -24,8 +24,6 @@ namespace Recharge.Module.Skins
     // as a static Front dot and the Back one is hidden.
     internal static class IndicatorSkinApplier
     {
-        private const int DashCols = SkinGrid.DashCols;
-        private const int DashRows = SkinGrid.DashRows;
         private static readonly Regex DashSpriteName = new Regex("^dash_indicator_(front|back)_(\\d+)$");
 
         private static readonly FieldInfo DashField = Reflect.FieldOf<PlayerAbilityIndicatorController>("dashIndicators");
@@ -42,8 +40,8 @@ namespace Recharge.Module.Skins
         private class Art
         {
             public Texture2D Texture;
-            public bool IsSheet;
-            public int CellW, CellH;
+            public bool IsSheet => Sheet.Cols != 0;
+            public SkinSheet Sheet;
             public Sprite Flat;
             public readonly Dictionary<(int row, int frame), Sprite> Cells = new Dictionary<(int, int), Sprite>();
         }
@@ -133,12 +131,10 @@ namespace Recharge.Module.Skins
                 return null;
             }
             var art = new Art { Texture = tex };
-            if (dash && GridSheet.LooksLikeGrid(tex, DashCols, DashRows, out int cellW, out int cellH))
+            if (dash && SkinGrid.TryDashSheet(tex.width, tex.height, out var sheet))
             {
-                art.IsSheet = true;
-                art.CellW = cellW;
-                art.CellH = cellH;
-                host?.Log($"[CustomSkins] '{Path.GetFileName(path)}' recognized as a {DashRows}x{DashCols} indicator sheet (cell {cellW}x{cellH})");
+                art.Sheet = sheet;
+                host?.Log($"[CustomSkins] '{Path.GetFileName(path)}' recognized as a {sheet.Rows}x{sheet.Cols} indicator sheet");
             }
             return art;
         }
@@ -200,12 +196,12 @@ namespace Recharge.Module.Skins
         {
             if (art.Cells.TryGetValue((0, col), out var cached)) return cached;
 
-            SkinGrid.CellOrigin(0, col, SkinGrid.DashRows, art.CellW, art.CellH, out int x, out int yFromBottom);
-            var cell = new Texture2D(art.CellW, art.CellH, TextureFormat.RGBA32, false);
-            cell.SetPixels(art.Texture.GetPixels(x, yFromBottom, art.CellW, art.CellH));
+            var (x, y, width, height) = art.Sheet.Frame(0, col);
+            var cell = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            cell.SetPixels(art.Texture.GetPixels(x, y, width, height));
             cell.Apply();
 
-            var sprite = MakeSprite(cell, new Rect(0, 0, art.CellW, art.CellH), art.CellW, vanilla);
+            var sprite = MakeSprite(cell, new Rect(0, 0, width, height), width, vanilla);
             art.Cells[(0, col)] = sprite;
             return sprite;
         }

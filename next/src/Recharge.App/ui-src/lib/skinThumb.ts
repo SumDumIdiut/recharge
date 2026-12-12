@@ -1,6 +1,4 @@
-// A skin's picture from its sheet, ported from the current app (app/src/skin-thumb.js).
-// The sheet is the Unity animator template: 6 rows (Idle, run, Fall, Jump, wallPose, Dash), a 2px gutter around and between
-// cells, magenta guide lines in the gutters. The cell grid is derived the way the mod does it: cell = (size - 2) / count - 2.
+// Skin previews use the same fixed templates as the in-game loader (SkinGrid.cs).
 // The frame shown is the first non-empty one (row 0 left to right, then the other rows), cropped to its visible pixels.
 
 const GUTTER = 2;
@@ -9,22 +7,37 @@ const MIN_PIXELS = 24; // fewer visible pixels than this is an empty frame (stra
 const MIN_SIDE = 0.12; // a frame narrower or shorter than this share of its cell is a stray line, not a character
 
 export interface Rect { x: number; y: number; w: number; h: number }
+interface Grid { cols: number; rows: number; cell: number; scaleX: number; scaleY: number }
 
-/** The guide-line test from GridSheet.IsGridLineColor, plus a looser one for the blurred edges of a guide line. */
-export function isGuide(r: number, g: number, b: number, a: number): boolean {
-  if (a <= 0) return false;
-  if (Math.abs(r - 255) + g + Math.abs(b - 220) <= 60) return true;
-  return r > 170 && b > 130 && g < 110 && r - g > 90 && b - g > 70;
+/** Recognize fixed gutters and proportionally resized templates, including a one-pixel outer trim. */
+function templateGrid(w: number, h: number, cols: number, rows: number, reference: number): Grid | null {
+  if (w <= 0 || h <= 0) return null;
+  const pitch = Math.min(Math.floor((w - 1) / cols), Math.floor((h - 1) / rows));
+  const right = w - cols * pitch, bottom = h - rows * pitch;
+  const templateW = cols * (reference + GUTTER) + GUTTER;
+  const templateH = rows * (reference + GUTTER) + GUTTER;
+  const scaleX = w / templateW, scaleY = h / templateH;
+  const scaled = Math.min(scaleX, scaleY) * reference >= 4 &&
+    Math.abs(w * templateH - h * templateW) <= (templateW + templateH) / 2;
+  const fixedGutters = pitch >= GUTTER + 4 && right >= 1 && right <= GUTTER && bottom >= 1 && bottom <= GUTTER;
+  if (fixedGutters && (!scaled || pitch === reference + GUTTER || (right === GUTTER && bottom === GUTTER))) {
+    return { cols, rows, cell: pitch - GUTTER, scaleX: 1, scaleY: 1 };
+  }
+  return scaled ? { cols, rows, cell: reference, scaleX, scaleY } : null;
 }
 
-/** Cells are roughly square, so the width gives the column count (the real template is 9 columns of 256px). */
-export function gridFor(w: number, h: number): { cols: number; rows: number; cellW: number; cellH: number } | null {
-  const cellH = (h - GUTTER) / ROWS - GUTTER;
-  if (!(cellH >= 4)) return null;
-  const cols = Math.max(1, Math.round((w - GUTTER) / (cellH + GUTTER)));
-  const cellW = (w - GUTTER) / cols - GUTTER;
-  if (!(cellW >= 4)) return null;
-  return { cols, rows: ROWS, cellW, cellH };
+export function gridFor(w: number, h: number): Grid | null {
+  return templateGrid(w, h, 9, ROWS, 256);
+}
+
+function dashGridFor(w: number, h: number): Grid | null {
+  return templateGrid(w, h, 12, 1, 128);
+}
+
+function frameRect(g: Grid, row: number, col: number): Rect {
+  const left = GUTTER + col * (g.cell + GUTTER), top = GUTTER + row * (g.cell + GUTTER);
+  const x = Math.round(left * g.scaleX), y = Math.round(top * g.scaleY);
+  return { x, y, w: Math.round((left + g.cell) * g.scaleX) - x, h: Math.round((top + g.cell) * g.scaleY) - y };
 }
 
 /** Makes the region of (br,bg,bb)-coloured pixels connected to the border of [x0,x1) x [y0,y1) transparent, in place. */
@@ -63,21 +76,16 @@ function isSolid(data: Uint8ClampedArray, w: number, x0: number, y0: number, x1:
   return true;
 }
 
-/** RGBA bytes → the first non-empty frame's visible pixels (plus a margin), or null. Keys a flat background out of `data` in place. */
-/** The art in one cell (row, col) of a sheet, keyed and cropped to its visible pixels; null for an empty or non-character cell. */
-export function cellArt(data: Uint8ClampedArray, w: number, h: number, row: number, col: number): Rect | null {
-  const g = gridFor(w, h);
-  if (!g || row >= g.rows || col >= g.cols) return null;
-  const cx = GUTTER + col * (g.cellW + GUTTER), cy = GUTTER + row * (g.cellH + GUTTER);
-  const x0 = Math.round(cx) + 1, y0 = Math.round(cy) + 1;
-  const x1 = Math.min(w, Math.round(cx + g.cellW) - 1), y1 = Math.min(h, Math.round(cy + g.cellH) - 1);
-  if (x1 <= x0 || y1 <= y0) return null;
+/** Preview artwork inside one frame. Leave a pixel at the edges for resized or compressed sheets. */
+function cellArt(data: Uint8ClampedArray, w: number, cell: Rect): Rect | null {
+  const x0 = cell.x + 1, y0 = cell.y + 1;
+  const x1 = cell.x + cell.w - 1, y1 = cell.y + cell.h - 1;
   const px = (x: number, y: number): number[] => { const i = (y * w + x) * 4; return [data[i], data[i + 1], data[i + 2], data[i + 3]]; };
   const corners = [px(x0, y0), px(x1 - 1, y0), px(x0, y1 - 1), px(x1 - 1, y1 - 1)];
   const [br, bg, bb, ba] = corners[0];
   // An opaque flat background (some skins are painted on white) is keyed out from the frame's border only,
   // so the same colour inside the character stays.
-  const flat = ba >= 250 && !isGuide(br, bg, bb, ba) &&
+  const flat = ba >= 250 &&
     corners.every((c) => Math.abs(c[0] - br) + Math.abs(c[1] - bg) + Math.abs(c[2] - bb) <= 12 && c[3] >= 250);
   // A cell that is one opaque colour edge to edge is a solid-block skin (the Box skin is a plain black square), not a background:
   // the whole cell is the character.
@@ -87,8 +95,7 @@ export function cellArt(data: Uint8ClampedArray, w: number, h: number, row: numb
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const i = (y * w + x) * 4;
-      const a = data[i + 3];
-      if (a < 8 || isGuide(data[i], data[i + 1], data[i + 2], a)) continue;
+      if (data[i + 3] < 8) continue;
       n++;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
@@ -110,11 +117,11 @@ export function findSkinFrame(data: Uint8ClampedArray, w: number, h: number, mar
   if (!g) return null;
   for (let row = 0; row < g.rows; row++) {
     for (let col = 0; col < g.cols; col++) {
-      const art = cellArt(data, w, h, row, col);
+      const cell = frameRect(g, row, col);
+      const art = cellArt(data, w, cell);
       if (!art) continue;
-      const cx = GUTTER + col * (g.cellW + GUTTER), cy = GUTTER + row * (g.cellH + GUTTER);
-      const x0 = Math.round(cx) + 1, y0 = Math.round(cy) + 1;
-      const x1 = Math.min(w, Math.round(cx + g.cellW) - 1), y1 = Math.min(h, Math.round(cy + g.cellH) - 1);
+      const x0 = cell.x + 1, y0 = cell.y + 1;
+      const x1 = cell.x + cell.w - 1, y1 = cell.y + cell.h - 1;
       const rx = Math.max(x0, art.x - margin), ry = Math.max(y0, art.y - margin);
       return { x: rx, y: ry, w: Math.min(x1, art.x + art.w + margin) - rx, h: Math.min(y1, art.y + art.h + margin) - ry };
     }
@@ -131,47 +138,29 @@ export const SKIN_ROWS = ['Idle', 'Run', 'Fall', 'Jump', 'Wall', 'Dash'] as cons
  */
 export function rowFrames(data: Uint8ClampedArray, w: number, h: number, row: number, margin = 2): Rect[] {
   const g = gridFor(w, h);
-  if (!g) return [];
-  const found: Array<{ ox: number; oy: number; art: Rect }> = [];
+  if (!g || row < 0 || row >= g.rows) return [];
+  const found: Array<{ cell: Rect; art: Rect }> = [];
   for (let col = 0; col < g.cols; col++) {
-    const art = cellArt(data, w, h, row, col);
-    if (art) found.push({ ox: Math.round(GUTTER + col * (g.cellW + GUTTER)), oy: Math.round(GUTTER + row * (g.cellH + GUTTER)), art });
+    const cell = frameRect(g, row, col);
+    const art = cellArt(data, w, cell);
+    if (art) found.push({ cell, art });
   }
   if (found.length === 0) return [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const f of found) {
-    minX = Math.min(minX, f.art.x - f.ox); minY = Math.min(minY, f.art.y - f.oy);
-    maxX = Math.max(maxX, f.art.x + f.art.w - f.ox); maxY = Math.max(maxY, f.art.y + f.art.h - f.oy);
+    minX = Math.min(minX, f.art.x - f.cell.x); minY = Math.min(minY, f.art.y - f.cell.y);
+    maxX = Math.max(maxX, f.art.x + f.art.w - f.cell.x); maxY = Math.max(maxY, f.art.y + f.art.h - f.cell.y);
   }
   minX = Math.max(1, minX - margin); minY = Math.max(1, minY - margin);
-  maxX = Math.min(Math.round(g.cellW) - 1, maxX + margin); maxY = Math.min(Math.round(g.cellH) - 1, maxY + margin);
-  return found.map((f) => ({ x: f.ox + minX, y: f.oy + minY, w: maxX - minX, h: maxY - minY }));
+  maxX = Math.min(...found.map((f) => f.cell.w - 1), maxX + margin);
+  maxY = Math.min(...found.map((f) => f.cell.h - 1), maxY + margin);
+  return found.map((f) => ({ x: f.cell.x + minX, y: f.cell.y + minY, w: maxX - minX, h: maxY - minY }));
 }
 
-/**
- * True when a loaded image is a Unity skin TEMPLATE SHEET (grid proportions + the magenta guide lines),
- * as opposed to a plain cover picture. Used so a sheet whose character frame we could not cut is shown
- * as a clean placeholder instead of raw - its magenta gutter grid must never appear as a thumbnail.
- */
+/** Keeps empty player or dash sheets on the placeholder instead of exposing the whole image. */
 export function looksLikeSheet(img: HTMLImageElement): boolean {
   const w = img.naturalWidth, h = img.naturalHeight;
-  if (!w || !h || !gridFor(w, h)) return false;
-  try {
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return false;
-    ctx.drawImage(img, 0, 0);
-    const data = ctx.getImageData(0, 0, w, h).data;
-    const step = 4 * Math.max(1, Math.floor((w * h) / 120000)); // sample ~120k pixels
-    let guides = 0;
-    for (let i = 0; i < data.length; i += step) {
-      if (isGuide(data[i], data[i + 1], data[i + 2], data[i + 3]) && ++guides > 40) return true;
-    }
-    return false;
-  } catch {
-    return false; // tainted canvas: assume not a sheet rather than block a real picture
-  }
+  return !!(gridFor(w, h) || dashGridFor(w, h));
 }
 
 /** The source rect fitted into a boxW × boxH box (aspect kept, centred), shrunk by `pad` on each side. */
@@ -190,7 +179,7 @@ export interface SkinAnim { canvas: HTMLCanvasElement; stop: () => void }
  */
 export function skinAnimator(img: HTMLImageElement, boxW: number, boxH: number, fps = 7): SkinAnim | null {
   const w = img.naturalWidth, h = img.naturalHeight;
-  if (!w || !h) return null;
+  if (!gridFor(w, h)) return null;
   const work = document.createElement('canvas');
   work.width = w; work.height = h;
   const wctx = work.getContext('2d', { willReadFrequently: true });
@@ -233,16 +222,10 @@ export function skinAnimator(img: HTMLImageElement, boxW: number, boxH: number, 
   return { canvas: out, stop: () => { if (raf) cancelAnimationFrame(raf); } };
 }
 
-/**
- * A wide horizontal film-strip sheet (e.g. the dash preview: equal frames laid left-to-right, each about as wide
- * as the sheet is tall). Plays them crisp on a boxW × boxH canvas. Frame count = round(width / height) - the dash
- * is 1562×132 = 12 frames. Returns { canvas, stop }, or null.
- */
+/** Animates a 12-frame dash indicator sheet, excluding the gutters from each drawn frame. */
 export function filmStrip(img: HTMLImageElement, boxW: number, boxH: number, fps = 12): SkinAnim | null {
-  const w = img.naturalWidth, h = img.naturalHeight;
-  if (!w || !h) return null;
-  const frames = Math.max(1, Math.round(w / h));
-  const fw = w / frames;
+  const grid = dashGridFor(img.naturalWidth, img.naturalHeight);
+  if (!grid) return null;
   const dpr = window.devicePixelRatio || 1;
   const out = document.createElement('canvas');
   out.width = Math.round(boxW * dpr);
@@ -251,16 +234,16 @@ export function filmStrip(img: HTMLImageElement, boxW: number, boxH: number, fps
   const ctx = out.getContext('2d');
   if (!ctx) return null;
   ctx.imageSmoothingEnabled = false;
-  const fit = fitRect({ x: 0, y: 0, w: fw, h: h }, out.width, out.height, Math.round(out.height * 0.06));
+  const fit = fitRect(frameRect(grid, 0, 0), out.width, out.height, Math.round(out.height * 0.06));
   const paint = (i: number): void => {
+    const f = frameRect(grid, 0, i);
     ctx.clearRect(0, 0, out.width, out.height);
-    ctx.drawImage(img, Math.floor(i * fw), 0, Math.ceil(fw), h, Math.round(fit.dx), Math.round(fit.dy), Math.round(fit.dw), Math.round(fit.dh));
+    ctx.drawImage(img, f.x, f.y, f.w, f.h, Math.round(fit.dx), Math.round(fit.dy), Math.round(fit.dw), Math.round(fit.dh));
   };
-  if (frames < 2) { paint(0); return { canvas: out, stop: () => {} }; }
   let i = 0, last = 0, raf = 0;
   const interval = 1000 / fps;
   const tick = (t: number): void => {
-    if (!last || t - last >= interval) { last = t; paint(i % frames); i++; }
+    if (!last || t - last >= interval) { last = t; paint(i % grid.cols); i++; }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
@@ -274,7 +257,7 @@ export function filmStrip(img: HTMLImageElement, boxW: number, boxH: number, fps
  */
 export function skinCanvas(img: HTMLImageElement, boxW: number, boxH: number): HTMLCanvasElement | null {
   const w = img.naturalWidth, h = img.naturalHeight;
-  if (!w || !h) return null;
+  if (!gridFor(w, h)) return null;
   const work = document.createElement('canvas');
   work.width = w; work.height = h;
   const wctx = work.getContext('2d', { willReadFrequently: true });
