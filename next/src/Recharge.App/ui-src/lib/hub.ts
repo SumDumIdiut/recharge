@@ -97,6 +97,9 @@ export function invalidatesFor(command: string, args: Record<string, unknown> | 
   if (command === 'library.install' || command === 'library.update' || command === 'library.remove' || command === 'library.removeFolder') {
     return { installed: true, kinds: [] };
   }
+  if (command === 'games.install' || command === 'games.remove') {
+    return { installed: true, kinds: [] };
+  }
   if (command === 'settings.setGamePath' || (command.startsWith('backgrounds.') && !['backgrounds.list', 'backgrounds.mediaBase', 'backgrounds.pickFile'].includes(command))) {
     return { installed: true, kinds: [] };
   }
@@ -180,7 +183,12 @@ export function loadKind(kind: Kind, force = false): Promise<Item[]> {
 
 function fetchInstalledNow(): Promise<InstalledData> {
   return dedupe('installed', async () => {
-    const raw = await call<Record<string, unknown>>('library.installed', {});
+    // Games live in the app's own data, not the IGTAP scan, so they come from a second command and are merged in.
+    const [raw, games] = await Promise.all([
+      call<Record<string, unknown>>('library.installed', {}),
+      call<Record<string, unknown>[]>('games.installed', {}).catch(() => [] as Record<string, unknown>[]),
+    ]);
+    raw.games = games;
     const text = JSON.stringify(raw);
     const previous = installedEntry;
     if (previous && previous.raw === text) {
@@ -229,6 +237,7 @@ export function normalizeInstalled(raw: unknown): InstalledData {
     skins: arr(r.skins).map(content),
     backgrounds: arr(r.backgrounds).map(content),
     playlists: arr(r.playlists).map(content),
+    games: arr(r.games).map((g) => ({ id: str(g.id), name: str(g.name), type: str(g.type), version: str(g.version) })),
   };
 }
 

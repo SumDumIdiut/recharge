@@ -88,6 +88,34 @@ namespace Recharge.App
 
         internal void Load(string uri) => WebKit.webkit_web_view_load_uri(View, uri);
 
+        /// <summary>
+        /// A standalone game window (used in --game-dir mode, a separate process): a plain WebKit view on the game's local URL, with
+        /// no app bridge or recharge:// scheme. Closing it ends the game process, so it quits the GTK loop like the main window.
+        /// </summary>
+        internal static void CreateGameWindow(string title, string url, int width, int height)
+        {
+            string icon = Path.Combine(AppContext.BaseDirectory, "icon.png");
+            IntPtr window = Gtk.gtk_window_new(0);
+            Gtk.gtk_window_set_title(window, title);
+            Gtk.gtk_window_set_default_size(window, width, height);
+            Gtk.gtk_widget_set_size_request(window, 640, 400);
+            if (File.Exists(icon)) Gtk.gtk_window_set_icon_from_file(window, icon, IntPtr.Zero);
+
+            GObject.g_signal_connect_data(window, "destroy", Marshal.GetFunctionPointerForDelegate(DestroyCallback), IntPtr.Zero, IntPtr.Zero, 0);
+
+            IntPtr view = WebKit.webkit_web_view_new_with_user_content_manager(WebKit.webkit_user_content_manager_new());
+            IntPtr settings = WebKit.webkit_web_view_get_settings(view);
+            WebKit.webkit_settings_set_enable_smooth_scrolling(settings, 1);
+            WebKit.webkit_settings_set_enable_developer_extras(settings, Environment.GetEnvironmentVariable("RECHARGE_DEVTOOLS") == "1" ? 1 : 0);
+
+            var background = new GdkRgba { Red = 0, Green = 0, Blue = 0, Alpha = 1.0 };
+            WebKit.webkit_web_view_set_background_color(view, ref background);
+
+            Gtk.gtk_container_add(window, view);
+            Gtk.gtk_widget_show_all(window);
+            WebKit.webkit_web_view_load_uri(view, url);
+        }
+
         private static void OnDestroy(IntPtr widget, IntPtr userData) => Gtk.gtk_main_quit();
 
         // The WebView hosts only our own UI, which requests the mic/camera for voice calls — grant it.

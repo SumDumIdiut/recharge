@@ -26,6 +26,29 @@ namespace Recharge.App
                 return 0;
             }
 
+            // Game player mode (started by games.play as a separate process): serve the installed game's folder locally and open it
+            // full-window in its own Recharge window. No app UI, bridge, scheme or self-update here.
+            if (options.IsGame)
+            {
+                try
+                {
+                    var server = Library.GameHttpServer.Start(options.GameDir!);
+                    string url = server.IndexUrl;
+                    if (OperatingSystem.IsWindows()) return Windows.WindowsShell.RunGame(options, url);
+                    Gtk.gtk_init(IntPtr.Zero, IntPtr.Zero);
+                    AppShell.CreateGameWindow(options.GameTitle, url, options.Width, options.Height);
+                    Gtk.gtk_main();
+                    GC.KeepAlive(server);
+                    Environment.Exit(0);
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine("game player failed: " + ex);
+                    return 4;
+                }
+            }
+
             Bridge.PerfConfig.Sequence = options.RouteSequence;
 
             // Updates: swap in a downloaded version, or roll back one that never confirmed a start, then restart into it.

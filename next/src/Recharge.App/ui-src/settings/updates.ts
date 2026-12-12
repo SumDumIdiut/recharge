@@ -1,9 +1,8 @@
 import { h } from '../dom.js';
 import { describeError } from '../bridge.js';
-import { selectControl } from '../components/select.js';
 import { button } from '../components/button.js';
 import { toast } from '../components/toast.js';
-import { formatBytes, getSettings, saveSettings, updateCheck, updateDownload, updateRestart, updateSetChannel, updateStatus } from './api.js';
+import { formatBytes, getSettings, saveSettings, updateCheck, updateDownload, updateRestart, updateStatus } from './api.js';
 import { lastCheckLine } from '../lib/updateInfo.js';
 import { panel, row, setSwitch, switchControl, wrap, type Section } from './ui.js';
 
@@ -83,28 +82,6 @@ export function updatesSection(): Section {
     }
   }
 
-  const channelHost = h('div');
-  void getSettings().then(
-    (s) =>
-      channelHost.appendChild(
-        selectControl(
-          [
-            { value: 'stable', label: 'Stable' },
-            { value: 'beta', label: 'Beta' },
-          ],
-          {
-            value: s.updateChannel,
-            onChange: (value) =>
-              void updateSetChannel(value as 'stable' | 'beta').then(
-                () => status(),
-                (e) => toast(describeError(e), 'error')
-              ),
-          }
-        )
-      ),
-    () => undefined
-  );
-
   const autoHost = h('div');
   void getSettings().then(
     (s) => {
@@ -131,7 +108,6 @@ export function updatesSection(): Section {
     node: panel(
       { title: 'Updates', icon: 'download' },
       row('Current version', '', version),
-      row('Channel', 'Stable gets tested releases; Beta gets new things first.', channelHost),
       row('Update automatically', 'Check at start-up and every 6 hours, and download in the background.', autoHost),
       resultRow
     ),

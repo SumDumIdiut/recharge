@@ -18,42 +18,7 @@ namespace Recharge.App.Bridge
             {
                 return Directory.Exists(forced) ? forced : null;
             }
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string steamRoot = Path.Combine(home, ".local", "share", "Steam");
-            if (OperatingSystem.IsWindows())
-            {
-                steamRoot = WindowsSteamRoot() ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam");
-            }
-            var roots = new System.Collections.Generic.List<string> { steamRoot };
-            var seen = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal)
-            {
-                steamRoot,
-            };
-
-            string libraryFile = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
-            if (File.Exists(libraryFile))
-            {
-                try
-                {
-                    foreach (string path in VdfPaths.Parse(File.ReadAllText(libraryFile)))
-                    {
-                        if (seen.Add(path))
-                        {
-                            roots.Add(path);
-                        }
-                    }
-                }
-                catch (IOException)
-                {
-                    // A broken library file should not stop the default lookup.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // Same as above.
-                }
-            }
-
-            foreach (string root in roots)
+            foreach (string root in SteamLibraryRoots())
             {
                 string candidate = Path.Combine(root, "steamapps", "common", InstallName);
                 if (Directory.Exists(candidate))
@@ -63,6 +28,43 @@ namespace Recharge.App.Bridge
             }
 
             return null;
+        }
+
+        /// <summary>The Steam client install folder (where compatibilitytools.d and the default library live), or null.</summary>
+        public static string? SteamClientRoot()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return WindowsSteamRoot() ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam");
+            }
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            foreach (string dir in new[] { Path.Combine(home, ".local", "share", "Steam"), Path.Combine(home, ".steam", "steam") })
+            {
+                if (Directory.Exists(Path.Combine(dir, "steamapps"))) return dir;
+            }
+            return Path.Combine(home, ".local", "share", "Steam");
+        }
+
+        /// <summary>Every Steam library root (the client root plus the libraries listed in libraryfolders.vdf), de-duplicated.</summary>
+        public static System.Collections.Generic.List<string> SteamLibraryRoots()
+        {
+            string steamRoot = SteamClientRoot() ?? "";
+            var roots = new System.Collections.Generic.List<string>();
+            var seen = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            if (steamRoot.Length > 0 && seen.Add(steamRoot)) roots.Add(steamRoot);
+
+            string libraryFile = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
+            if (File.Exists(libraryFile))
+            {
+                try
+                {
+                    foreach (string path in VdfPaths.Parse(File.ReadAllText(libraryFile)))
+                        if (seen.Add(path)) roots.Add(path);
+                }
+                catch (IOException) { /* a broken library file should not stop the default lookup */ }
+                catch (UnauthorizedAccessException) { /* same as above */ }
+            }
+            return roots;
         }
 
         /// <summary>The Steam install folder on Windows: HKCU\Software\Valve\Steam SteamPath, then HKLM (WOW6432Node) InstallPath.</summary>

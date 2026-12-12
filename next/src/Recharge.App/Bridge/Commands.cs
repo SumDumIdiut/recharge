@@ -13,6 +13,7 @@ namespace Recharge.App.Bridge
         public static readonly string[] InvalidatesInstalled =
         {
             "library.install", "library.update", "library.remove", "library.setModEnabled", "library.removeFolder", "settings.setGamePath",
+            "games.install", "games.remove",
             "backgrounds.import", "backgrounds.createPlaylist", "backgrounds.addFile", "backgrounds.addInstalled",
             "backgrounds.saveOrder", "backgrounds.renamePlaylist", "backgrounds.deletePlaylist",
         };
@@ -49,6 +50,7 @@ namespace Recharge.App.Bridge
             LoaderCommands.Register(registry);
             GunCommands.Register(registry);
             GameCommands.Register(registry);
+            GamesCommands.Register(registry);
             UpdateCommands.Register(registry);
             PerfCommands.Register(registry);
             registry.Register("notify.show", NotifyCommands.Show);

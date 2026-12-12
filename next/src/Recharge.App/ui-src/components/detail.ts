@@ -415,7 +415,8 @@ function actionButtons(item: Item, options: DetailOptions): HTMLElement {
     status.className = 'detail-status dim';
     status.textContent = label;
     try {
-      await call(command, { kind: item.kind, id: item.id, ...(item.kind === 'maps' ? { otherNames: options.otherNames || [] } : {}) });
+      // Games are addressed by id alone (they are not installed into IGTAP, so they carry no kind/otherNames).
+      await call(command, item.kind === 'games' ? { id: item.id } : { kind: item.kind, id: item.id, ...(item.kind === 'maps' ? { otherNames: options.otherNames || [] } : {}) });
       toast(PAST[verb] + ' ' + item.name, 'success');
       status.textContent = '';
       options.onChanged?.(item);
@@ -428,8 +429,9 @@ function actionButtons(item: Item, options: DetailOptions): HTMLElement {
     }
   };
 
+  const isGame = item.kind === 'games';
   main.addEventListener('click', () => {
-    if (plan.canInstall) void run(plan.main === 'Update' ? 'library.update' : 'library.install', plan.main === 'Update' ? 'update' : 'install', plan.main === 'Update' ? 'Updating…' : 'Installing…');
+    if (plan.canInstall) void run(isGame ? 'games.install' : plan.main === 'Update' ? 'library.update' : 'library.install', plan.main === 'Update' ? 'update' : 'install', plan.main === 'Update' ? 'Updating…' : 'Installing…');
   });
   remove.addEventListener('click', () => {
     if (!confirming) {
@@ -438,8 +440,20 @@ function actionButtons(item: Item, options: DetailOptions): HTMLElement {
       window.setTimeout(() => { confirming = false; const label = remove.querySelector('span'); if (label) label.textContent = 'Remove'; }, 4000);
       return;
     }
-    void run('library.remove', 'remove', 'Removing…');
+    void run(isGame ? 'games.remove' : 'library.remove', 'remove', 'Removing…');
   });
+
+  // An installed game opens in its own Recharge window.
+  if (plan.canPlay) {
+    const play = button('Play', { kind: 'primary', icon: 'gamepad', title: 'Open this game in its own window' });
+    play.addEventListener('click', () => {
+      void call('games.play', { id: item.id }).then(
+        () => toast('Opening ' + item.name + '…', 'success'),
+        (error) => toast(describeError(error), 'error')
+      );
+    });
+    actions.appendChild(play);
+  }
 
   // When it's installed and up to date, the only action is Remove — the "Installed" state is already shown
   // by the badge, so don't show a dead "Installed" button beside it; the primary button becomes Remove.

@@ -32,6 +32,7 @@ namespace Recharge.App.Windows
 
         private readonly AppOptions _options;
         private readonly bool _updates;
+        private readonly string? _gameUrl;
         private readonly string _uiRoot = Path.Combine(AppContext.BaseDirectory, "ui");
         private readonly BridgeDispatcher _dispatcher = new BridgeDispatcher(Commands.CreateRegistry());
         private readonly UiContext _ui;
@@ -41,10 +42,11 @@ namespace Recharge.App.Windows
         private bool _ready, _snapshotStarted, _closing;
         private int _exitCode;
 
-        private WindowsShell(AppOptions options, bool updates)
+        private WindowsShell(AppOptions options, bool updates, string? gameUrl = null)
         {
             _options = options;
             _updates = updates;
+            _gameUrl = gameUrl;
             _ui = new UiContext(this);
         }
 
@@ -52,6 +54,15 @@ namespace Recharge.App.Windows
         {
             Win32.SetProcessDpiAwarenessContext(Win32.PerMonitorV2);
             var shell = new WindowsShell(options, updates);
+            _self = shell;
+            return shell.Loop();
+        }
+
+        /// <summary>Game player mode (a separate process): a full-window WebView2 on the game's local URL, with no app bridge or scheme.</summary>
+        internal static int RunGame(AppOptions options, string gameUrl)
+        {
+            Win32.SetProcessDpiAwarenessContext(Win32.PerMonitorV2);
+            var shell = new WindowsShell(options, false, gameUrl);
             _self = shell;
             return shell.Loop();
         }
@@ -79,7 +90,7 @@ namespace Recharge.App.Windows
             uint dpi = 96;
             var rect = new Win32.RECT { Right = _options.Width, Bottom = _options.Height };
             Win32.AdjustWindowRectExForDpi(ref rect, Win32.WS_OVERLAPPEDWINDOW, false, 0, 96);
-            _hwnd = Win32.CreateWindowExW(0, ClassName, "Recharge", Win32.WS_OVERLAPPEDWINDOW | Win32.WS_CLIPCHILDREN,
+            _hwnd = Win32.CreateWindowExW(0, ClassName, _gameUrl != null ? _options.GameTitle : "Recharge", Win32.WS_OVERLAPPEDWINDOW | Win32.WS_CLIPCHILDREN,
                 Win32.CW_USEDEFAULT, Win32.CW_USEDEFAULT, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero) { Log("CreateWindowEx failed " + Marshal.GetLastWin32Error()); return 4; }
             dpi = Win32.GetDpiForWindow(_hwnd);
@@ -143,25 +154,29 @@ namespace Recharge.App.Windows
                 web.Settings.IsStatusBarEnabled = false;
                 web.Settings.IsZoomControlEnabled = false;
 
-                _dispatcher.Ready += () => _ui.Post(_ => OnReady(), null);
-                _dispatcher.Log += (level, message) =>
+                // Game player mode (a separate process) has no app bridge or recharge:// scheme: it only loads the game's local URL.
+                if (_gameUrl == null)
                 {
-                    if (_options.EvalLog) Console.WriteLine("[console." + level + "] " + message);
-                };
-                if (_updates)
-                {
-                    _dispatcher.Ready += () =>
+                    _dispatcher.Ready += () => _ui.Post(_ => OnReady(), null);
+                    _dispatcher.Log += (level, message) =>
                     {
-                        try { Recharge.App.Updates.Updater.Confirm(Recharge.App.Settings.SettingsStore.DataDir()); }
-                        catch (Exception ex) { Log("update confirm failed: " + ex.Message); }
+                        if (_options.EvalLog) Console.WriteLine("[console." + level + "] " + message);
                     };
-                }
+                    if (_updates)
+                    {
+                        _dispatcher.Ready += () =>
+                        {
+                            try { Recharge.App.Updates.Updater.Confirm(Recharge.App.Settings.SettingsStore.DataDir()); }
+                            catch (Exception ex) { Log("update confirm failed: " + ex.Message); }
+                        };
+                    }
 
-                await web.AddScriptToExecuteOnDocumentCreatedAsync(Shim + BridgeHost.UserScript);
-                if (_closing) return;
-                web.AddWebResourceRequestedFilter("recharge://*", CoreWebView2WebResourceContext.All);
-                web.WebResourceRequested += OnResource;
-                web.WebMessageReceived += OnMessage;
+                    await web.AddScriptToExecuteOnDocumentCreatedAsync(Shim + BridgeHost.UserScript);
+                    if (_closing) return;
+                    web.AddWebResourceRequestedFilter("recharge://*", CoreWebView2WebResourceContext.All);
+                    web.WebResourceRequested += OnResource;
+                    web.WebMessageReceived += OnMessage;
+                }
                 web.NewWindowRequested += (s, e) =>
                 {
                     e.Handled = true; // links to the web open in the default browser, never in a second window
@@ -170,7 +185,8 @@ namespace Recharge.App.Windows
                 };
                 web.NavigationStarting += (s, e) =>
                 {
-                    // the app is recharge://app only; anything else is handed to the browser
+                    // the app is recharge://app only; the game player loads its own local URL. Anything else is handed to the browser.
+                    if (_gameUrl != null && e.Uri.StartsWith(_gameUrl.Substring(0, _gameUrl.LastIndexOf('/') + 1), StringComparison.Ordinal)) return;
                     if (Uri.TryCreate(e.Uri, UriKind.Absolute, out Uri? u) && (u.Scheme == "http" || u.Scheme == "https"))
                     {
                         e.Cancel = true;
@@ -179,9 +195,16 @@ namespace Recharge.App.Windows
                 };
                 ResizeWebView();
 
-                string route = _options.Route;
-                if (route.Length > 0 && !route.StartsWith("#", StringComparison.Ordinal)) route = "#" + route;
-                web.Navigate("recharge://app/index.html" + route);
+                if (_gameUrl != null)
+                {
+                    web.Navigate(_gameUrl);
+                }
+                else
+                {
+                    string route = _options.Route;
+                    if (route.Length > 0 && !route.StartsWith("#", StringComparison.Ordinal)) route = "#" + route;
+                    web.Navigate("recharge://app/index.html" + route);
+                }
                 _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
             }
             catch (Exception ex)

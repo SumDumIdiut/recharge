@@ -61,6 +61,8 @@ export interface InstalledMap { folder: string; name: string; hubId: string | nu
 export interface InstalledSkin { folder: string; name: string; hubId: string | null; revision: number | null }
 /** A background or playlist folder in the app's own data. */
 export interface InstalledContent { folder: string; name: string; hubId: string | null; revision: number | null }
+/** A downloadable hub game unpacked into the app's own data (not in IGTAP's files). */
+export interface InstalledGame { id: string; name: string; type: string; version: string }
 export interface InstalledData {
   game: string | null;
   mods: InstalledMod[];
@@ -68,6 +70,7 @@ export interface InstalledData {
   skins: InstalledSkin[];
   backgrounds: InstalledContent[];
   playlists: InstalledContent[];
+  games: InstalledGame[];
 }
 
 export type Lists = Record<Kind, Item[] | null>;
@@ -221,6 +224,10 @@ export function findInstalled(item: Item, installed: InstalledData | null, hubMa
     const found = installed[item.kind].find((entry) => entry.hubId === item.id);
     return found ? installedRef(found.folder, null, found.revision, null, true) : null;
   }
+  if (item.kind === 'games') {
+    const found = installed.games.find((g) => g.id === item.id);
+    return found ? installedRef(found.id, found.version, null, null, true) : null;
+  }
   return null;
 }
 
@@ -246,6 +253,10 @@ export function statusOf(item: Item, ref: InstalledRef | null): Status {
     if (newerRevision) return 'update';
     return ref.version && item.version && isNewer(item.version, ref.version) ? 'update' : 'installed';
   }
+  if (item.kind === 'games') {
+    // Games carry no revision; the hub build's version string (a date) changing means a newer build to re-download.
+    return item.version && ref.version && item.version !== ref.version ? 'update' : 'installed';
+  }
   // Skins, backgrounds, playlists: by revision, like maps; an unrecorded revision counts as 1.
   const have = ref.revision === null ? 1 : ref.revision;
   const hub = item.revision === null ? 1 : item.revision;
@@ -259,21 +270,35 @@ export interface ItemActions {
   canInstall: boolean;
   /** Remove applies: the folder is linked to this hub entry by its hub id record. */
   canRemove: boolean;
+  /** Play applies: an installed game that opens in its own Recharge window. */
+  canPlay: boolean;
   /** Why Install / Update is unavailable, for the tooltip. */
   reason: string;
 }
 
-/** What the detail panel offers for an item. Every kind except games can be installed, updated and removed. */
+/** What the detail panel offers for an item. Games are downloaded, played in their own window and removed; everything else installs into IGTAP. */
 export function actionsOf(item: Item, gameFound: boolean): ItemActions {
   const main = item.status === 'update' ? 'Update' : item.status === 'installed' ? 'Installed' : 'Install';
   const inGame = item.kind === 'maps' || item.kind === 'mods' || item.kind === 'skins';
-  const installable = item.kind !== 'games' && !item.local;
-  if (!installable) return { main, canInstall: false, canRemove: false, reason: item.local ? 'Not on the hub' : 'Games are not installed here' };
-  if (inGame && !gameFound) return { main, canInstall: false, canRemove: false, reason: 'IGTAP was not found. Set its location in Settings.' };
+  if (item.kind === 'games') {
+    // A hub game downloads into the app's own data (IGTAP need not be found). An installed game is always playable and removable,
+    // even if it is no longer on the hub; only a fresh install needs a hub entry.
+    return {
+      main,
+      canInstall: !item.local && main !== 'Installed',
+      canRemove: !!item.installed,
+      canPlay: !!item.installed,
+      reason: item.local ? 'No longer on the hub' : main === 'Installed' ? 'Installed - press Play to open it' : '',
+    };
+  }
+  const installable = !item.local;
+  if (!installable) return { main, canInstall: false, canRemove: false, canPlay: false, reason: 'Not on the hub' };
+  if (inGame && !gameFound) return { main, canInstall: false, canRemove: false, canPlay: false, reason: 'IGTAP was not found. Set its location in Settings.' };
   return {
     main,
     canInstall: main !== 'Installed',
     canRemove: !!item.installed && item.installed.linked,
+    canPlay: false,
     reason: main === 'Installed' ? 'Already installed and up to date' : '',
   };
 }
@@ -357,6 +382,12 @@ export function installedItems(installed: InstalledData | null, lists: Lists): I
       if (row) out.push({ ...row, installed: ref, status: statusOf(row, ref) });
       else out.push(localItem(kind, entry.folder, entry.name || entry.folder, '', ref));
     }
+  }
+  for (const game of installed.games) {
+    const row = hub('games').find((item) => item.id === game.id);
+    const ref = installedRef(game.id, game.version, null, null, true);
+    if (row) out.push({ ...row, installed: ref, status: statusOf(row, ref) });
+    else out.push(localItem('games', game.id, game.name || game.id, game.version, ref));
   }
   return out;
 }

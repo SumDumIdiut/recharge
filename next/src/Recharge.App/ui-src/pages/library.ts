@@ -38,7 +38,7 @@ const GROUPS: Record<Group, GroupInfo> = {
   mods: { label: 'Mods', icon: 'mods', kinds: ['mods'], views: ['browse'], empty: 'Mods you install show up here.' },
   skins: { label: 'Skins', icon: 'skins', kinds: ['skins'], views: ['browse'], empty: 'Skins you install show up here.' },
   backgrounds: { label: 'Backgrounds', icon: 'backgrounds', kinds: ['backgrounds', 'playlists'], views: ['browse'], empty: 'Backgrounds and playlists you install show up here.' },
-  games: { label: 'Games', icon: 'gamepad', kinds: ['games'], views: ['browse'], empty: '' },
+  games: { label: 'Games', icon: 'gamepad', kinds: ['games'], views: ['browse'], empty: 'Games you install show up here.' },
 };
 const GROUP_IDS = Object.keys(GROUPS) as Group[];
 const VIEW_LABEL: Record<View, string> = { installed: 'Installed', browse: 'Browse', updates: 'Updates', uploads: 'Your uploads' };
@@ -385,7 +385,8 @@ async function runItems(items: Item[]): Promise<void> {
     queueState.set(key, { state: 'installing' });
     render();
     try {
-      await call(item.status === 'update' ? 'library.update' : 'library.install', { kind: item.kind, id: item.id, ...(item.kind === 'maps' ? { otherNames: (lists.maps || []).map((m) => m.name) } : {}) });
+      if (item.kind === 'games') await call('games.install', { id: item.id });
+      else await call(item.status === 'update' ? 'library.update' : 'library.install', { kind: item.kind, id: item.id, ...(item.kind === 'maps' ? { otherNames: (lists.maps || []).map((m) => m.name) } : {}) });
       queueState.set(key, { state: 'installed' });
       ok += 1;
     } catch (error) {
