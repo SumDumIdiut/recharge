@@ -22,6 +22,7 @@ internal sealed class SaveMetadata
     [JsonProperty("createdUtc")] public DateTime Created;
     [JsonProperty("lastSavedUtc")] public DateTime? Saved;
     [JsonProperty("progressFlags")] public Dictionary<string, int> Flags;
+    [JsonProperty("completedPuzzles", NullValueHandling = NullValueHandling.Ignore)] public HashSet<string> CompletedPuzzles;
     [JsonProperty("legacyFolder")] public string LegacyFolder;
 
     public bool Matches(string kind, string mapId) => Kind == kind && MapId == mapId;
@@ -64,9 +65,13 @@ internal sealed class SaveLibrary : IDisposable
     public string RecoveryMessage { get; private set; }
 
     public SaveLibrary(string gameDir)
+        : this(Path.Combine(gameDir, "SaveFiles"), Path.Combine(gameDir, "Recharge", "SaveLibrary"))
     {
-        _root = Path.Combine(gameDir, "SaveFiles");
-        var state = Path.Combine(gameDir, "Recharge", "SaveLibrary");
+    }
+
+    internal SaveLibrary(string root, string state)
+    {
+        _root = root;
         _transactions = Path.Combine(state, "Transactions");
         Recovery = Path.Combine(state, "Recovery");
         Directory.CreateDirectory(_root);
@@ -174,6 +179,39 @@ internal sealed class SaveLibrary : IDisposable
         var savedBackup = Path.Combine(entry.Path, Backup);
         if (!HasPlayer(backup)) backup = HasPlayer(savedBackup) ? savedBackup : null;
         WriteSnapshot(entry, primary, backup, requiresPrimary: true);
+    }
+
+    public void WritePuzzleProgress(SaveEntry entry, ICollection<string> accountProofs, string completedProof = null)
+    {
+        // A puzzle can be solved from the pause menu while the native game is
+        // between save points. Update only its progress in the published slot.
+        if (completedProof != null && !accountProofs.Contains(completedProof))
+            throw new ArgumentException("Invalid puzzle proof.", nameof(completedProof));
+        var metadata = RequireCurrent(entry);
+        var stored = metadata.CompletedPuzzles;
+        var proofs = new HashSet<string>(stored ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        proofs.IntersectWith(accountProofs);
+        if (completedProof != null) proofs.Add(completedProof);
+        metadata.CompletedPuzzles = proofs.Count == 0 ? null : proofs;
+
+        if (stored == null ? proofs.Count > 0 : proofs.Count == 0 || !stored.SetEquals(proofs))
+        {
+            var file = Path.Combine(entry.Path, MetadataFile);
+            var staged = Path.Combine(_transactions, Guid.NewGuid().ToString("N") + ".metadata");
+            try
+            {
+                var json = JObject.Parse(File.ReadAllText(file));
+                if (metadata.CompletedPuzzles == null) json.Remove("completedPuzzles");
+                else json["completedPuzzles"] = JArray.FromObject(metadata.CompletedPuzzles);
+                WriteJson(staged, json);
+                File.Replace(staged, file, null);
+            }
+            finally
+            {
+                if (File.Exists(staged)) File.Delete(staged);
+            }
+        }
+        entry.Metadata.CompletedPuzzles = metadata.CompletedPuzzles;
     }
 
     private void WriteSnapshot(SaveEntry entry, string primary, string backup, bool requiresPrimary = false)
@@ -499,13 +537,14 @@ internal sealed class SaveLibrary : IDisposable
             && (data.Matches(Vanilla, BaseGame) || data.Kind == Custom && !string.IsNullOrWhiteSpace(data.MapId)) ? data : null;
     }
 
-    private void RequireCurrent(SaveEntry entry)
+    private SaveMetadata RequireCurrent(SaveEntry entry)
     {
         RequireEntry(entry);
         var current = ReadMetadata(entry.Path);
         if (entry.Metadata == null || current?.Id != entry.Metadata.Id || !current.Matches(entry.Metadata.Kind, entry.Metadata.MapId))
             throw new IOException("The save changed on disk. Open the list again.");
         CheckTree(entry.Path);
+        return current;
     }
 
     private void RequireEntry(SaveEntry entry)
