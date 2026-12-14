@@ -2,13 +2,13 @@
 
 **A free, community-made launcher and mod toolkit for [IGTAP](https://store.steampowered.com/app/2440380/IGTAP/)** *(an Incremental Game That's Also a Platformer)*.
 
-Browse and install mods, maps, skins and backgrounds; make your own levels in the built-in **Amplifier** editor; chat, share and call in the social layer — all from one app that finds your game, keeps itself up to date, and can restore vanilla any time.
+Browse and install mods, maps, skins and backgrounds; make your own levels in the built-in **Amplifier** editor; chat and share in the social layer — all from one app that finds your game, keeps itself up to date, and can restore vanilla any time.
 
 > Made by the community, for the folks who play IGTAP. **Affiliated with and endorsed by the game's developers.**
 
 ## Download
 
-**→ [codecade.co.za/recharge](https://codecade.co.za/recharge)** — grab the app from the Download tab (Stable or Beta), and browse the community library of mods, maps, skins and backgrounds while you're there.
+**→ [recharge-igt.app](https://recharge-igt.app)** — grab the app from the Download tab (Stable or Beta), and browse the community library of mods, maps, skins and backgrounds while you're there.
 
 One small file, picked for your system. Run it once and it installs itself, downloads the app, and keeps it updated from then on (only changed files are fetched; a bad update rolls back by itself).
 
@@ -24,7 +24,7 @@ One small file, picked for your system. Run it once and it installs itself, down
 - **Maps (Navigator)** — play custom real-asset maps and switch between Base Game and B-Side.
 - **Amplifier** — an in-app level editor: tiling, spikes, moss, vines, movers, triggers, courses and file-definable custom items, with live playtest.
 - **Skins (Skinmod)** — reskin the player, including custom sounds and the dash / double-jump indicators.
-- **Social** — friends, DMs and group chats (reactions, replies, media, custom emoji), servers with text & voice channels, and 1:1 / group calls.
+- **Social** — friends, direct messages and group chats, with reactions, replies, media and custom emoji.
 - **Games** — download older IGTAP builds from the library; WebGL builds play in their own window, standalone demos start directly.
 - **Works with your setup** — detects Steam libraries, launches through Steam/Proton on Linux, and restores vanilla whenever you want.
 
