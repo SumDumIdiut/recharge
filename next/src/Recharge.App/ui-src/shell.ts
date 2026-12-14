@@ -6,6 +6,7 @@ import { initMpDisplay } from './account/display.js';
 import { initUpdateBar } from './components/updateBar.js';
 import { initBell } from './account/notifications.js';
 import { unreadBadge } from './social/unread.js';
+import { updateStatus } from './settings/api.js';
 
 export interface NavEntry {
   id: string;
@@ -137,7 +138,16 @@ export function initShell(options: ShellOptions = {}): void {
 
   const nav = document.getElementById('sidebar-nav');
   if (nav) {
-    for (const entry of NAV) nav.appendChild(navLink(entry));
+    for (const entry of NAV) {
+      const link = navLink(entry);
+      nav.appendChild(link);
+      // The Amplifier is beta-only: hide its nav link on the stable channel (fails open if the channel can't be read).
+      if (entry.id === 'amp') {
+        updateStatus()
+          .then((status) => { if (status.channel !== 'beta') link.remove(); })
+          .catch(() => {});
+      }
+    }
   }
   const settingsNav = document.getElementById('sidebar-settings');
   if (settingsNav) settingsNav.appendChild(navLink(SETTINGS));
