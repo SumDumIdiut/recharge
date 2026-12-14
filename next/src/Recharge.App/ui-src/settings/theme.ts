@@ -27,8 +27,8 @@ body::before {
 :root[data-theme="halloween"][data-bg="on"] body::before { display: block !important; }
 :root[data-theme="halloween"] .brand img, :root[data-theme="halloween"] .hero-logo { content: url("assets/logo-halloween.png"); }
 /* Christmas: festive red/gold tokens on evergreen surfaces, warm-gold trim, frosted panels and a layered
-   falling-snow curtain (no art assets, WebKit-safe: no blur, no fixed background-attachment). The logo and
-   background picture are supplied separately, so this styles everything else. */
+   falling-snow curtain over the Christmas scene (WebKit-safe: no blur, no fixed background-attachment).
+   The logo turns Christmas and the Christmas picture is the background; the wordmark stays "Recharge". */
 :root[data-theme="christmas"] {
   --bg: #0a1f13; --panel: #113024;
   --line: rgba(255, 216, 150, 0.20); --line-hi: rgba(255, 216, 150, 0.46);
@@ -38,10 +38,9 @@ body::before {
   --surface-0: #0a1f13; --surface-1: rgba(14, 38, 26, 0.86); --surface-2: #163a28; --surface-nav: rgba(9, 29, 19, 0.9);
 }
 :root[data-theme="christmas"] #bg-layer { display: none; }
-:root[data-theme="christmas"] body::before {
-  background-image: radial-gradient(120% 95% at 50% 0%, #163a22 0%, #0b2214 46%, #06160d 100%);
-  display: block !important;
-}
+:root[data-theme="christmas"] body::before { background-image: url("settings/bg-christmas.png"); }
+:root[data-theme="christmas"][data-bg="on"] body::before { display: block !important; }
+:root[data-theme="christmas"] .brand img, :root[data-theme="christmas"] .hero-logo { content: url("assets/logo-christmas.png"); }
 :root[data-theme="christmas"] body::after {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background-image:
@@ -65,9 +64,7 @@ body::before {
 :root[data-theme="christmas"] .item-card { box-shadow: inset 0 1px 0 rgba(255,255,255,0.06); }
 :root[data-theme="christmas"] .btn-primary { box-shadow: 0 0 0 1px rgba(255,210,77,0.42), 0 3px 12px -3px rgba(255,77,77,0.55); }
 :root[data-theme="christmas"] .btn-primary:hover:not(:disabled) { box-shadow: 0 0 0 1px rgba(255,210,77,0.62), 0 4px 16px -3px rgba(255,77,77,0.72); }
-/* Seasonal wordmark: the brand reads "christmascharge 2026" (sized down from RECHARGE's 26px to fit the 220px sidebar). */
-:root[data-theme="christmas"] .brand-name { font-size: 0; letter-spacing: 0; }
-:root[data-theme="christmas"] .brand-name::after { content: "christmascharge 2026"; font-size: 15px; letter-spacing: 0.5px; }
+/* The wordmark always reads "Recharge" — no seasonal rename. */
 .settings-row-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .settings-input { background: var(--panel); color: var(--text); border: 1px solid var(--line-hi); border-radius: var(--radius-sm); padding: 6px 10px; font: inherit; min-width: 320px; }
 .settings-input:focus { outline: none; border-color: var(--green); }
