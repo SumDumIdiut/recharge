@@ -16,7 +16,7 @@ namespace Recharge.Module.Skins
         public bool IsSheet;
         public SkinGridLayout Layout;
         public Dictionary<string, int> RowByClip;
-        public int CellW, CellH;
+        public SkinSheet Sheet;
         public readonly Dictionary<(int row, int frame), Sprite> Cache = new Dictionary<(int, int), Sprite>();
     }
 
@@ -202,23 +202,14 @@ namespace Recharge.Module.Skins
         private string DisplayName(string folderName) =>
             _displayNames.TryGetValue(folderName, out var name) ? name : folderName;
 
-        // Sheet classification needs the live grid layout, which is computed
-        // asynchronously (see EnsureLayoutComputing) to avoid a synchronous
-        // allocation burst. Until it resolves, a skin's runtime is left
-        // uncached so it's re-evaluated next frame instead of being
-        // permanently misclassified as flat.
+        // A sheet uses the game's sampled frames for timing and sprite pivots.
+        // Wait for that asynchronous lookup before caching a runtime.
         private SkinRuntime EnsureRuntime(int index)
         {
             var (folderName, bytes, runtime) = _skins[index];
             if (runtime != null) return runtime;
 
             EnsureLayoutComputing();
-            // Wait while the player's grid layout is still being computed (or is
-            // being retried after a transient miss during a scene load). Building
-            // a runtime now would permanently cache the skin as a giant flat sheet
-            // (the whole 2324x1550 template at 100ppu) - the "every skin is a huge
-            // magenta-lined sprite / invisible" bug. Only build once the layout is
-            // Ready, or once we've genuinely given up (Failed) after many retries.
             if (_layoutState != LayoutState.Ready && _layoutState != LayoutState.Failed) return null;
 
             runtime = new SkinRuntime();
@@ -230,23 +221,22 @@ namespace Recharge.Module.Skins
                 return runtime;
             }
             runtime.Texture = tex;
-            var pixels = GridSheet.ToBytes(tex.GetPixels32());
-            runtime.TintColor = ComputeTintColor(pixels);
+            bool isSheet = SkinGrid.TryPlayerSheet(tex.width, tex.height, out var sheet);
+            runtime.TintColor = ComputeTintColor(tex, sheet);
 
-            if (_layoutState == LayoutState.Ready && SkinGrid.LooksLikePlayerGrid(pixels, tex.width, tex.height,
-                _canonicalLayout.Value.Cols, _canonicalLayout.Value.Rows, out int cellW, out int cellH))
+            if (isSheet && _layoutState == LayoutState.Ready)
             {
                 var layout = _canonicalLayout.Value;
                 runtime.IsSheet = true;
                 runtime.Layout = layout;
-                runtime.CellW = cellW;
-                runtime.CellH = cellH;
+                runtime.Sheet = sheet;
                 runtime.RowByClip = new Dictionary<string, int>();
-                for (int r = 0; r < layout.RowClips.Count; r++) runtime.RowByClip[layout.RowClips[r].name] = r;
-                _host.Log($"[CustomSkins] '{folderName}' recognized as a {layout.Rows}x{layout.Cols} sheet (cell {cellW}x{cellH})");
+                for (int r = 0; r < layout.RowClips.Count; r++)
+                    if (layout.RowClips[r].frameCount > 0) runtime.RowByClip[layout.RowClips[r].name] = r;
+                _host.Log($"[CustomSkins] '{folderName}' recognized as a {sheet.Rows}x{sheet.Cols} sheet");
             }
 
-            if (!runtime.IsSheet)
+            if (!isSheet)
             {
                 runtime.FlatSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), _originalPixelsPerUnit);
             }
@@ -255,13 +245,14 @@ namespace Recharge.Module.Skins
             return runtime;
         }
 
-        // A skin's average opaque, non-guide-line color - used as a stand-in
+        // A skin's average opaque color inside the frame bounds - used as a stand-in
         // tint for clips that have no custom row (e.g. Die, which has no
         // source art to build a row from at all). Not exact for a
         // multi-hue skin, but far closer than showing fully vanilla colors.
-        private static Color ComputeTintColor(byte[] pixels)
+        private static Color ComputeTintColor(Texture2D tex, SkinSheet sheet)
         {
-            return SkinGrid.TryAverageColor(pixels, out float r, out float g, out float b)
+            var pixels = GridSheet.ToBytes(tex.GetPixels32());
+            return SkinGrid.TryAverageColor(pixels, tex.width, tex.height, sheet, out float r, out float g, out float b)
                 ? new Color(r, g, b, 1f)
                 : Color.white;
         }
@@ -307,7 +298,7 @@ namespace Recharge.Module.Skins
             if (_layoutAttempts >= MaxLayoutAttempts)
             {
                 _layoutState = LayoutState.Failed;
-                _host.LogWarning("[CustomSkins] couldn't compute the player grid layout after " + _layoutAttempts + " tries - skins will show unscaled");
+                _host.LogWarning("[CustomSkins] couldn't read the player's animation frames after " + _layoutAttempts + " tries - using vanilla frames for animated skins");
                 return;
             }
 
@@ -361,7 +352,7 @@ namespace Recharge.Module.Skins
         {
             row = SkinGrid.ClampRow(row, runtime.Layout.RowClips.Count);
             int frameCount = Mathf.Max(1, runtime.Layout.RowClips[row].frameCount);
-            frame = SkinGrid.ClampFrame(frame, frameCount);
+            frame = SkinGrid.ClampFrame(frame, Mathf.Min(frameCount, runtime.Sheet.Cols));
 
             var key = (row, frame);
             if (runtime.Cache.TryGetValue(key, out var cached)) return cached;
@@ -378,17 +369,17 @@ namespace Recharge.Module.Skins
             // pivot scaled into it, so alignment matches vanilla exactly and
             // art outside vanilla's trimmed bounds (hats, capes, ...) is kept
             // rather than cropped to the original player's silhouette.
-            SkinGrid.CellOrigin(row, frame, layout.Rows, runtime.CellW, runtime.CellH, out int cellOriginX, out int cellOriginY);
+            var (x, y, width, height) = runtime.Sheet.Frame(row, frame);
 
             // Copied into its own texture so bilinear filtering at the cell
-            // edges can't bleed in the magenta guide lines around it.
-            var canvas = new Texture2D(runtime.CellW, runtime.CellH, TextureFormat.RGBA32, false);
-            canvas.SetPixels(runtime.Texture.GetPixels(cellOriginX, cellOriginY, runtime.CellW, runtime.CellH));
+            // edges can't bleed in neighbouring pixels.
+            var canvas = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            canvas.SetPixels(runtime.Texture.GetPixels(x, y, width, height));
             canvas.Apply();
 
-            float scale = SkinGrid.CellScale(runtime.CellW);
-            var sprite = Sprite.Create(canvas, new Rect(0, 0, runtime.CellW, runtime.CellH),
-                new Vector2(vanillaSprite.pivot.x * scale / runtime.CellW, vanillaSprite.pivot.y * scale / runtime.CellH),
+            float scale = SkinGrid.CellScale(width);
+            var sprite = Sprite.Create(canvas, new Rect(0, 0, width, height),
+                vanillaSprite.pivot / SkinGrid.ReferenceCellSize,
                 vanillaSprite.pixelsPerUnit * scale, 0, SpriteMeshType.FullRect);
             runtime.Cache[key] = sprite;
             return sprite;

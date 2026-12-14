@@ -14,8 +14,6 @@ namespace Recharge.Module.Skins
     // drift out of sync with a file someone painted earlier.
     internal struct SkinGridLayout
     {
-        public int Cols;
-        public int Rows;
         public List<(string name, int frameCount)> RowClips;
         public List<List<Sprite>> RowFrameSprites;
     }
@@ -41,8 +39,7 @@ namespace Recharge.Module.Skins
                 .Where(c => c != null)
                 .GroupBy(c => c.name)
                 .ToDictionary(g => g.Key, g => g.First());
-            var clips = SupportedRowClipNames.Where(byName.ContainsKey).Select(n => byName[n]).ToList();
-            if (clips.Count == 0)
+            if (!SupportedRowClipNames.Any(byName.ContainsKey))
             {
                 host.LogWarning("[CustomSkins] none of the supported clips (" + string.Join(", ", SupportedRowClipNames) + ") were found on the controller");
                 onDone(null);
@@ -57,34 +54,32 @@ namespace Recharge.Module.Skins
 
             var rowClips = new List<(string, int)>();
             var rowFrameSprites = new List<List<Sprite>>();
-            foreach (var clip in clips)
+            foreach (var name in SupportedRowClipNames)
             {
                 var frames = new List<Sprite>();
-                int steps = Mathf.Max(1, Mathf.RoundToInt(clip.length * clip.frameRate));
-                for (int i = 0; i <= steps; i++)
+                if (byName.TryGetValue(name, out var clip))
                 {
-                    float t = steps == 0 ? 0f : (float)i / steps;
-                    cloneAnimator.Play(clip.name, 0, t);
-                    cloneAnimator.Update(0f);
-                    var s = cloneRenderer.sprite;
-                    if (s != null && (frames.Count == 0 || frames[frames.Count - 1] != s))
-                        frames.Add(s);
+                    int steps = Mathf.Max(1, Mathf.RoundToInt(clip.length * clip.frameRate));
+                    for (int i = 0; i <= steps; i++)
+                    {
+                        cloneAnimator.Play(name, 0, (float)i / steps);
+                        cloneAnimator.Update(0f);
+                        var sprite = cloneRenderer.sprite;
+                        if (sprite != null && (frames.Count == 0 || frames[frames.Count - 1] != sprite))
+                            frames.Add(sprite);
+                    }
                 }
-                if (frames.Count > 0)
-                {
-                    rowClips.Add((clip.name, frames.Count));
-                    rowFrameSprites.Add(frames);
-                }
+                // A missing clip still reserves its row on the painted sheet.
+                rowClips.Add((name, frames.Count));
+                rowFrameSprites.Add(frames);
                 yield return null;
             }
             UnityEngine.Object.Destroy(clone);
 
-            if (rowClips.Count == 0) { onDone(null); yield break; }
+            if (!rowClips.Any(c => c.Item2 > 0)) { onDone(null); yield break; }
 
             onDone(new SkinGridLayout
             {
-                Cols = rowClips.Max(c => c.Item2),
-                Rows = rowClips.Count,
                 RowClips = rowClips,
                 RowFrameSprites = rowFrameSprites,
             });
