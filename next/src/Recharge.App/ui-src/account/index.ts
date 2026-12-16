@@ -103,6 +103,8 @@ export function initAccountChip(chip: HTMLElement): void {
     menu.appendChild(h('a', { className: 'account-item', attrs: { href: profileRoute(me.username), role: 'menuitem' }, text: 'Profile', on: { click: () => closeMenu() } }));
     // "Your uploads" moved here from the library toolbar — it's part of your profile.
     menu.appendChild(h('a', { className: 'account-item', attrs: { href: buildRoute('/library', { kind: 'maps', view: 'uploads', sort: 'new' }), role: 'menuitem' }, text: 'Your uploads', on: { click: () => closeMenu() } }));
+    // "Remove uploads" is a shortcut into the library, where an upload can be removed from its detail page.
+    menu.appendChild(h('a', { className: 'account-item', attrs: { href: buildRoute('/library', { kind: 'maps', view: 'uploads', sort: 'new' }), role: 'menuitem' }, text: 'Remove uploads', on: { click: () => closeMenu() } }));
     menu.appendChild(h('button', {
       className: 'account-item', attrs: { type: 'button', role: 'menuitem' }, text: 'Log out',
       on: { click: () => { closeMenu(); signOut().then(() => toast('Logged out.', 'info'), (e) => toast(describeError(e), 'error')); } },

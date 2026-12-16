@@ -17,6 +17,7 @@ import {
 } from './format.js';
 import { counter, field, formError, imagePicker, textArea, textInput } from './forms.js';
 import { playerAvatar, nameLink } from './people.js';
+import { HUB_BASE } from '../lib/library.js';
 
 function whenText(iso: string): { text: string; full: string } {
   const ms = Date.parse(iso);
@@ -30,7 +31,9 @@ function pictureStrip(paths: string[]): HTMLElement | null {
     if (isVideoPath(path)) {
       const vtile = h('div', { className: 'pic-tile pic-video' });
       const video = h('video', { attrs: { controls: 'controls', playsinline: 'playsinline', preload: 'metadata' } }) as HTMLVideoElement;
-      void hubImage(path).then((url) => { if (url) video.src = url; else vtile.classList.add('is-broken'); });
+      // Videos must stream from a real http(s) URL: WebKit/GStreamer can't play the image bridge's blob, and
+      // account.image rejects non-images anyway. Hub forum media is public, so point the element straight at it.
+      video.src = /^https?:/i.test(path) ? path : HUB_BASE + path;
       vtile.appendChild(video);
       strip.appendChild(vtile);
       continue;
