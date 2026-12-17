@@ -5,7 +5,6 @@ using Recharge.Loader.Core;
 using Recharge.Loader.Core.Maps;
 using Recharge.ModApi;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace Recharge.Module.Maps;
 
@@ -28,51 +27,12 @@ public sealed class RechargeMapsModule : IBuiltinModule, IRechargeMod
     public static string ResolveSavePath(string path) => SaveSlots.NativePath(path);
     public static string ResolveSavePreference(string key) => SaveSlots.PreferenceKey(key);
     public static void NativeSaveComplete() => SaveSlots.NativeSaveComplete();
-    public static bool PuzzleRewardUnlocked => PuzzleProgress.RewardUnlocked;
-
-    public static void NativeCourseStopped(courseScript course, GameObject player, bool finished, float time)
-    {
-        try { PuzzleProgress.CourseStopped(course, player, finished, time); }
-        catch (Exception e) { Debug.LogWarning("[RechargeMaps] puzzle course: " + e.Message); }
-    }
-
-    public static void NativeCheckpointEntered(checkpointScript checkpoint, Collider2D other)
-    {
-        try { PuzzleProgress.CheckpointEntered(checkpoint, other); }
-        catch (Exception e) { Debug.LogWarning("[RechargeMaps] puzzle checkpoint: " + e.Message); }
-    }
-
-    /// <summary>Starts or resumes the private puzzle slot through the same transition as a Base Game save.</summary>
-    public static bool PlayPuzzleSave(pauseMenuScript menu)
-    {
-        if (menu == null || SceneManager.GetActiveScene().name != "MainMenu"
-            || DoorTransition.Busy || Reflect.GetField<bool>(menu, "changingSceneNow")) return false;
-
-        SaveSession session = null;
-        try
-        {
-            // The title screen has no live player save to flush. Wait for any previous session to finish closing.
-            if (SaveSlots.Active != null) throw new IOException("The previous save is still closing. Try again in a moment.");
-            session = SaveSlots.PreparePuzzleSave();
-            MapManager.LeaveTo(menu, false, session);
-            return true;
-        }
-        catch (Exception e)
-        {
-            if (session != null && SaveSlots.Active == session) SaveSlots.EndSession();
-            Debug.LogWarning("[RechargeMaps] Couldn't open the secret save: " + e.Message);
-            MapMessage.Show("Couldn't open the secret save.\n" + e.Message, 5f);
-            return false;
-        }
-    }
 
     public void OnLoad(IRechargeHost host)
     {
         MapEvents.Host = host;
-        MenuPager.ModsPageBuilt += PuzzlePage.Install;
         MapSaves.Recover();
         SaveSlots.Initialize();
-        PuzzleProgress.ValidateOnStartup(host);
         MapManager.GetOrCreate();
         MapMenuBuilder.Install(host.PauseMenu);
         RechargeSettingsPanel.Install(host.PauseMenu);

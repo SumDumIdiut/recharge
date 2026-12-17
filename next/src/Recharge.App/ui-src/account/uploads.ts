@@ -16,12 +16,17 @@ import { sourceBadge } from '../components/sourceLink.js';
 import { switchControl } from '../settings/ui.js';
 import { button } from '../components/button.js';
 import { toast } from '../components/toast.js';
-import { autoUpdateLine, checkMessage, parseCheck } from '../lib/upload.js';
+import { modal } from '../components/modal.js';
+import { openUploadForm } from './uploadForm.js';
+import { openEditUpload } from './editUpload.js';
+import { autoUpdateLine, checkMessage, parseCheck, type UploadKind } from '../lib/upload.js';
 
 export interface Submission {
   id: string;
   kind: string;
   name: string;
+  author: string;
+  description: string;
   version: string;
   revision: number | null;
   status: string;
@@ -51,6 +56,8 @@ export function normalizeSubmissions(json: unknown): Submission[] {
       id: str(r.id),
       kind: str(r.kind),
       name: str(r.name) || 'Untitled',
+      author: str(r.author),
+      description: str(r.description),
       version: str(r.version),
       revision,
       status: str(r.status),
@@ -92,7 +99,6 @@ function githubControls(item: Submission, reload: () => void): HTMLElement {
       });
     },
   });
-  row.appendChild(check);
   const wrap = h('span', { className: 'mod-switch' });
   const label = h('span', { className: 'mod-switch-label', text: 'Auto-update' });
   const sw = switchControl('Auto-update ' + item.name + ' from GitHub', item.autoUpdate, (next) => {
@@ -111,7 +117,9 @@ function githubControls(item: Submission, reload: () => void): HTMLElement {
   });
   wrap.classList.toggle('is-on', item.autoUpdate);
   wrap.append(sw, label);
+  // The Auto-update toggle sits on the left, with "Check GitHub now" after it.
   row.appendChild(wrap);
+  row.appendChild(check);
   box.appendChild(row);
   return box;
 }
@@ -147,19 +155,64 @@ function card(item: Submission, reload: () => void): HTMLElement {
   body.appendChild(badges);
   if (item.createdAt) body.appendChild(h('div', { className: 'create-meta dim' }, h('span', { text: 'Uploaded ' + relativeTime(item.createdAt) })));
   if (kind === 'mods' && item.sourceUrl) body.appendChild(githubControls(item, reload));
-  const actions = h('div', { className: 'create-actions' });
+
   const route = libraryRoute(item.kind, item.id);
   const live = item.status === '' || item.status === 'approved';
-  if (route && live) {
-    actions.appendChild(h('a', { className: 'btn btn-primary', attrs: { href: route }, title: 'Open in the Library' }, h('span', { text: 'Open in Library' })));
-  } else {
-    actions.appendChild(h('span', { className: item.status === 'rejected' ? 'error' : 'dim', text: item.status === 'rejected'
-      ? 'Not approved' + (item.rejectionReason ? ': ' + item.rejectionReason : '')
-      : 'Shows in the Library once approved' }));
+  // A status line sits above the buttons, so the button row stays tidy and aligned.
+  if (!live) {
+    body.appendChild(h('div', {
+      className: 'create-note ' + (item.status === 'rejected' ? 'error' : 'dim'),
+      text: item.status === 'rejected'
+        ? 'Not approved' + (item.rejectionReason ? ': ' + item.rejectionReason : '')
+        : 'Shows in the Library once approved',
+    }));
   }
+
+  const actions = h('div', { className: 'create-actions' });
+  if (route && live) {
+    actions.appendChild(h('a', { className: 'btn btn-secondary', attrs: { href: route }, title: 'Open in the Library' }, h('span', { text: 'Open in Library' })));
+  }
+  // Edit the details (name, description, GitHub link, screenshots) without publishing a new version.
+  actions.appendChild(button('Edit', {
+    kind: 'secondary', icon: 'settings', title: 'Edit the details of ' + item.name,
+    onClick: () => openEditUpload(item, reload),
+  }));
+  // Maps, skins, backgrounds and playlists publish a new version by re-uploading; mods update from GitHub instead.
+  if (item.kind !== 'mod') {
+    actions.appendChild(button('Update', {
+      kind: 'primary', icon: 'refresh', title: 'Upload a new version of ' + item.name,
+      onClick: () => openUploadForm(() => reload(), { kind: item.kind as UploadKind, name: item.name, description: item.description, updating: true }),
+    }));
+  }
+  actions.appendChild(button('Delete', {
+    kind: 'danger', icon: 'x', title: 'Delete ' + item.name + ' from the hub',
+    onClick: () => confirmDelete(item, reload),
+  }));
   body.appendChild(actions);
   root.appendChild(body);
   return root;
+}
+
+/** Ask before permanently removing an upload from the hub, then do it. */
+function confirmDelete(item: Submission, reload: () => void): void {
+  const overlay = modal({
+    title: 'Delete upload',
+    body: h('p', { text: 'Delete "' + item.name + '" from the hub? This removes it for everyone and can\'t be undone.' }),
+    actions: [
+      { label: 'Cancel' },
+      {
+        label: 'Delete', kind: 'danger',
+        onClick: () => {
+          void hubJson('DELETE', '/api/submissions/' + encodeURIComponent(item.id)).then(
+            () => { toast('"' + item.name + '" deleted', 'success'); reload(); },
+            (error) => toast(describeError(error), 'error'),
+          );
+          (overlay.querySelector('.modal-head .icon-btn') as HTMLElement | null)?.click();
+          return false;
+        },
+      },
+    ],
+  });
 }
 
 export function uploadsView(): { element: HTMLElement; ready: Promise<void>; filter(query: string): void; reload(): void } {
@@ -191,7 +244,7 @@ export function uploadsView(): { element: HTMLElement; ready: Promise<void>; fil
         return;
       }
       grid = h('div', { className: 'card-grid' });
-      grid.style.setProperty('--card-min', '260px');
+      grid.style.setProperty('--card-min', '300px');
       for (const item of items) grid.appendChild(card(item, () => { void load(); }));
       root.replaceChildren(...lead, grid);
       applyFilter();

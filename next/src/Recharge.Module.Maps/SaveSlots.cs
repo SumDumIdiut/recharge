@@ -12,7 +12,6 @@ namespace Recharge.Module.Maps;
 internal sealed class SaveSession
 {
     public SaveEntry Entry;
-    public SaveLibrary Library;
     public string Folder;
     public bool Fresh;
     public bool CanCommit;
@@ -28,13 +27,11 @@ internal static class SaveSlots
     // Display, input, audio and Steam achievements still use the native state.
     private static readonly string[] ProgressKeys = { "OpenA2Door", "snfDemoCompleted", "UsingCheckpoints" };
     private static SaveLibrary _library;
-    private static SaveLibrary _puzzleLibrary;
     private static bool _started;
     private static bool _hooksSeen;
     public static SaveSession Active { get; private set; }
     public static SaveLibrary Library => _library;
     public static bool HasHooks => _hooksSeen;
-    public static SaveSession PuzzleSession => _puzzleLibrary != null && Active?.Library == _puzzleLibrary ? Active : null;
 
     public static string NativePath(string path)
     {
@@ -102,51 +99,16 @@ internal static class SaveSlots
     public static bool CanImportBaseGame => !SaveSwap.IsSwapped &&
         SaveLibrary.HasPlayer(SaveSwap.Full(SaveSwap.Game), SaveSwap.Full(SaveSwap.GameBackup));
 
-    public static SaveSession PreparePuzzleSave()
-    {
-        Initialize();
-        if (Library == null) throw new IOException("Recharge save slots are unavailable. Repair the loader and restart IGTAP.");
-
-        // The normal catalog never scans this directory. The puzzle still uses the vanilla save format and journal.
-        var entry = FindPuzzleSave() ?? _puzzleLibrary.Create(SaveLibrary.Vanilla, SaveLibrary.BaseGame, "Base Game", null);
-        return Prepare(_puzzleLibrary, entry, null);
-    }
-
-    public static bool ValidatePuzzleProgress(ulong steamId)
-    {
-        // Checking at startup must not create a slot for a player who hasn't opened it.
-        if (steamId == 0 || !Directory.Exists(PuzzleSaveFiles)) return false;
-        var entry = PuzzleSession?.Entry ?? FindPuzzleSave();
-        if (entry == null) return false;
-        var proofs = PuzzleProof.ForAccount(steamId).Values;
-        _puzzleLibrary.WritePuzzleProgress(entry, proofs);
-        return entry.Metadata.CompletedPuzzles?.Count == proofs.Count;
-    }
-
-    private static string PuzzleRoot => Path.Combine(MapPaths.GameDir, "Recharge", "Puzzle");
-    private static string PuzzleSaveFiles => Path.Combine(PuzzleRoot, "SaveFiles");
-
-    private static SaveEntry FindPuzzleSave()
-    {
-        _puzzleLibrary ??= new SaveLibrary(PuzzleSaveFiles, Path.Combine(PuzzleRoot, "SaveLibrary"));
-        var entries = _puzzleLibrary.Scan();
-        if (entries.Count > 1 || (entries.Count == 1 && entries[0].Metadata?.Matches(SaveLibrary.Vanilla, SaveLibrary.BaseGame) != true))
-            throw new IOException("The secret save folder cannot be identified.");
-        return entries.SingleOrDefault();
-    }
-
-    public static SaveSession Prepare(SaveEntry entry, string runtimeMap = null) => Prepare(Library, entry, runtimeMap);
-
-    private static SaveSession Prepare(SaveLibrary library, SaveEntry entry, string runtimeMap)
+    public static SaveSession Prepare(SaveEntry entry, string runtimeMap = null)
     {
         if (runtimeMap == null ? !entry.Metadata.Matches(SaveLibrary.Vanilla, SaveLibrary.BaseGame)
             : !entry.Metadata.Matches(SaveLibrary.Custom, MapId(runtimeMap)))
             throw new IOException("This save belongs to another map.");
         var folder = "/RechargeSaveWork/" + Guid.NewGuid().ToString("N") + SaveSwap.Game;
-        library.LoadInto(entry, SaveSwap.Full(folder), SaveSwap.Full(folder + "backup"));
+        Library.LoadInto(entry, SaveSwap.Full(folder), SaveSwap.Full(folder + "backup"));
         return new SaveSession
         {
-            Entry = entry, Library = library, Folder = folder, Fresh = !SaveLibrary.HasPlayer(SaveSwap.Full(folder), SaveSwap.Full(folder + "backup")),
+            Entry = entry, Folder = folder, Fresh = !SaveLibrary.HasPlayer(SaveSwap.Full(folder), SaveSwap.Full(folder + "backup")),
             CanCommit = entry.Metadata.Kind == SaveLibrary.Vanilla,
             RuntimeMap = runtimeMap,
         };
@@ -196,7 +158,7 @@ internal static class SaveSlots
             var primary = SaveSwap.Full(session.Folder);
             var backup = primary + "backup";
             session.Entry.Metadata.Flags = ReadFlags(PreferenceKey);
-            session.Library.Update(session.Entry, primary, backup);
+            Library.Update(session.Entry, primary, backup);
             session.PublishFailed = false;
         }
         catch (Exception e)

@@ -3,7 +3,7 @@ import { call } from '../bridge.js';
 export interface Settings {
   gamePath: string | null;
   sidebarCollapsed: boolean;
-  theme: 'auto' | 'classic' | 'halloween';
+  theme: 'auto' | 'classic' | 'halloween' | 'christmas';
   background: string | null;
   backgroundSource: 'none' | 'background' | 'playlist';
   backgroundPlaylist: string | null;

@@ -56,6 +56,20 @@ namespace Recharge.App.Bridge
                     foreach (JsonNode item in ga) if (item is JsonString s && s.Value.Length > 0) gallery.Add(s.Value);
                 return await HubSubmit.SubmitAsync(fields, zip.Length > 0 ? zip : null, gallery).ConfigureAwait(false);
             });
+
+            // hub.gallery {id, keep?: [name], images?: [path]} -> the hub's reply (the updated submission). Replaces a
+            // mod's or map's screenshots without a new revision: existing images named in `keep` stay, `images` are uploaded.
+            registry.Register("hub.gallery", async args =>
+            {
+                string id = Str(args, "id");
+                var keep = new List<string>();
+                if (args.TryGetValue("keep", out JsonNode k) && k is JsonArray ka)
+                    foreach (JsonNode item in ka) if (item is JsonString s && s.Value.Length > 0) keep.Add(s.Value);
+                var images = new List<string>();
+                if (args.TryGetValue("images", out JsonNode im) && im is JsonArray ia)
+                    foreach (JsonNode item in ia) if (item is JsonString s && s.Value.Length > 0) images.Add(s.Value);
+                return await HubSubmit.PutGalleryAsync(id, keep, images).ConfigureAwait(false);
+            });
         }
 
         private static string Str(JsonObject args, string key) =>

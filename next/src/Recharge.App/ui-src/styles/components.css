@@ -641,6 +641,10 @@ img.pixel, .skin-canvas { image-rendering: pixelated; image-rendering: crisp-edg
 .stage-frame[hidden] { display: none; }
 .detail-stage img.is-covered { visibility: hidden; }
 .card-media .card-img { position: absolute; inset: 0; width: 100%; aspect-ratio: auto !important; border-radius: 0; background: transparent; }
+/* The built-in Recharge theme: the logo centred on the classic green-glow field (fixed classic colours, so it reads
+   as the default look whatever theme is currently on). */
+.theme-default-art { display: grid; place-items: center; background: radial-gradient(70% 85% at 50% 55%, rgba(65, 248, 141, 0.14), #0d0d0d 72%); }
+.theme-default-art img { width: 64%; height: 64%; object-fit: contain; }
 .card-media img.is-broken, .detail-stage img.is-broken { display: none; }
 .card-body { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 10px 10px; min-width: 0; }
 .card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 22px; line-height: 1.15; }
@@ -864,14 +868,17 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
   border: 1px solid var(--border-hi); border-radius: var(--radius); background: var(--surface-2); color: var(--green); cursor: pointer;
 }
 .card-install:hover { background: var(--green); color: #0c1a10; border-color: var(--green); }
-.card-queue { position: absolute; left: 0; right: 0; top: 0; padding: 6px 8px 6px 44px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.is-installing .card-queue { color: var(--green); }
-.is-failed .card-queue { color: var(--danger); }
-.is-installed .card-queue { color: var(--green); }
 .queue-bar {
   position: sticky; bottom: 12px; z-index: 6; display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 8px 12px;
   border: 1px solid var(--border-hi); border-radius: var(--radius); background: var(--surface-2); box-shadow: var(--shadow-2);
 }
+/* Keep the install bar at the bottom of the view even when the grid is short (e.g. the Themes tab): make the library
+   page fill the scroll height (a flex chain, since the percentage-height chain breaks at .page-view) and let the list
+   grow, so the sticky bar sits at the bottom like it does on Skins. Scoped to the library via the queue bar. */
+.page-view:has(.queue-bar) { display: flex; flex-direction: column; }
+.page-view:has(.queue-bar) > .page-template { flex: 1 0 auto; }
+.page-content:has(.queue-bar) { align-self: stretch; display: flex; flex-direction: column; }
+.page-content:has(.queue-bar) .library-list { flex: 1 0 auto; }
 .queue-bar[hidden] { display: none; }
 .queue-count { font-size: 21px; }
 .btn[hidden] { display: none !important; }

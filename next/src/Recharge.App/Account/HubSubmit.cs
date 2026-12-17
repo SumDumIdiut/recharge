@@ -101,6 +101,36 @@ namespace Recharge.App.Account
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
             using MultipartFormDataContent content = BuildContent(fields, zip, gallery);
             request.Content = content;
+            return await SendAsync(request, session).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Replaces a mod's or map's screenshots (PUT /api/submissions/:id/gallery): the existing images named in
+        /// <paramref name="keep"/> stay (in that order), and each path in <paramref name="images"/> is uploaded as a new one.
+        /// No new revision — only the gallery changes.
+        /// </summary>
+        public static async Task<JsonNode> PutGalleryAsync(string id, IReadOnlyList<string> keep, IReadOnlyList<string> images)
+        {
+            if (string.IsNullOrEmpty(id)) throw new ArgumentException("missing submission id");
+            Validate(null, images);
+            if (keep.Count + images.Count == 0) throw new ArgumentException("Keep or add at least one screenshot.");
+            if (keep.Count + images.Count > MaxImages) throw new ArgumentException("A gallery holds at most " + MaxImages + " screenshots.");
+            AccountSession? session = AccountStore.Load();
+            if (session is null) throw new InvalidOperationException("not logged in");
+            using var request = new HttpRequestMessage(HttpMethod.Put, HubPath.BuildUri("/api/submissions/" + Uri.EscapeDataString(id) + "/gallery"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
+            var content = new MultipartFormDataContent();
+            var keepArray = new JsonArray();
+            foreach (string name in keep) keepArray.Add(new JsonString(name));
+            content.Add(new StringContent(JsonWriter.Write(keepArray, 0), Encoding.UTF8), "keep");
+            foreach (string path in images) content.Add(FilePart(path), "gallery", SafeName(path));
+            request.Content = content;
+            return await SendAsync(request, session).ConfigureAwait(false);
+        }
+
+        /// <summary>Sends a prepared, authorized multipart request and reads the hub's reply, never leaking the token.</summary>
+        private static async Task<JsonNode> SendAsync(HttpRequestMessage request, AccountSession session)
+        {
             int status;
             string text;
             try

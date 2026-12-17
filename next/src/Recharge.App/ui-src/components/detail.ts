@@ -9,7 +9,8 @@ import { gunSettingsSection } from './gunSettings.js';
 import { sourceBadge, sourceCodeLink } from './sourceLink.js';
 import { authorName, fitImage, kindPlaceholder, statusBadge } from './itemCard.js';
 import { skinCanvas, skinAnimator, filmStrip, looksLikeSheet, type SkinAnim } from '../lib/skinThumb.js';
-import { backgroundApplyButton } from '../backgrounds/applyButton.js';
+import { backgroundSwitch } from './backgroundSwitch.js';
+import { themeSwitch } from './themeSwitch.js';
 import { imageBlobUrl } from '../lib/hub.js';
 import { actionsOf, itemWebUrl, KIND_LABEL, type Item } from '../lib/library.js';
 import { loadComments, postComment, type Comment } from '../lib/hub.js';
@@ -24,6 +25,20 @@ function date(value: string): string {
 export interface Detail {
   element: HTMLElement;
   dispose(): void;
+}
+
+/**
+ * For one skin gallery image, the animated/cropped character node (plus its stop fn), or null when the picture is
+ * NOT a Unity template sheet and should be shown whole. A wide image is a film-strip (the dash). A grid-proportioned
+ * image is only parsed when it actually carries the magenta guide lines (looksLikeSheet) - a plain square indicator
+ * (e.g. a double-jump icon) has none, so it falls through to null and the raw <img> is shown instead of a garbled
+ * mis-sliced grid.
+ */
+function skinNode(img: HTMLImageElement, w: number, h: number): { node: HTMLElement | null; stop: (() => void) | null } {
+  const ratio = img.naturalWidth / (img.naturalHeight || 1);
+  if (ratio >= 3) { const a = filmStrip(img, w, h); return { node: a ? a.canvas : null, stop: a ? a.stop : null }; }
+  if (looksLikeSheet(img)) { const a: SkinAnim | null = skinAnimator(img, w, h); return a ? { node: a.canvas, stop: a.stop } : { node: skinCanvas(img, w, h), stop: null }; }
+  return { node: null, stop: null };
 }
 
 /** The picture over the whole window: zoom (wheel, +/-, double-click), pan (drag when zoomed), prev/next
@@ -59,12 +74,10 @@ function openFullview(item: Item, startIndex: number, skins: boolean): void {
         if (want !== i) return;
         const side = Math.min(window.innerWidth * 0.86, window.innerHeight * 0.86, 1100);
         if (skins) {
-          const ratio = img.naturalWidth / (img.naturalHeight || 1);
-          const anim = ratio >= 3 ? filmStrip(img, side, side) : skinAnimator(img, side, side);
-          const node = anim ? anim.canvas : skinCanvas(img, side, side);
-          animStop = anim ? anim.stop : null;
+          const { node, stop } = skinNode(img, side, side);
+          animStop = stop;
           if (node) { node.classList.add('lightbox-media'); stageEl.replaceChildren(node); }
-          else if (!looksLikeSheet(img)) { img.className = 'pixel lightbox-media'; stageEl.replaceChildren(img); }
+          else { img.className = 'pixel lightbox-media'; stageEl.replaceChildren(img); }
         } else {
           img.className = 'lightbox-media';
           stageEl.replaceChildren(img);
@@ -136,13 +149,11 @@ function gallery(item: Item, dispose: Array<() => void>): HTMLElement {
     main.classList.add('pixel');
     main.addEventListener('load', () => {
       const bw = stage.clientWidth || 360, bh = stage.clientHeight || 220;
-      const ratio = main.naturalWidth / (main.naturalHeight || 1);
-      // The dash preview is a wide film-strip; the player sheet is the 6-row character template; both animate.
-      const anim: SkinAnim | null = ratio >= 3 ? filmStrip(main, bw, bh) : skinAnimator(main, bw, bh);
-      const node: HTMLElement | null = anim ? anim.canvas : skinCanvas(main, bw, bh);
+      // A template sheet animates (player grid) or plays its strip (dash); a plain indicator picture is shown whole.
+      const { node, stop } = skinNode(main, bw, bh);
       const holder = frame as unknown as { _skinStop?: () => void };
       if (holder._skinStop) { try { holder._skinStop(); } catch { /* ignore */ } }
-      holder._skinStop = anim ? anim.stop : undefined;
+      holder._skinStop = stop ?? undefined;
       frame.replaceChildren(...(node ? [node] : []));
       frame.hidden = !node;
       main.classList.toggle('is-covered', !!node);
@@ -180,14 +191,13 @@ function gallery(item: Item, dispose: Array<() => void>): HTMLElement {
     const thumb = h('button', { className: 'detail-thumb', attrs: { type: 'button', 'aria-label': 'Image ' + (i + 1) } });
     const image = h('img', { attrs: { alt: '', decoding: 'async', loading: 'lazy' } });
     if (skins) {
-      // the thumbnail animates too: the player sheet as its character, the dash as its film-strip
+      // the thumbnail animates too: the player sheet as its character, the dash as its film-strip; a plain
+      // indicator picture (e.g. a double-jump icon) is left as its own <img> rather than mis-sliced into a blob.
       image.classList.add('pixel');
       imageBlobUrl(item.kind, item.id, file).then((url) => {
         image.onload = () => {
-          const ratio = image.naturalWidth / (image.naturalHeight || 1);
-          const anim = ratio >= 3 ? filmStrip(image, 72, 40) : skinAnimator(image, 72, 40);
-          const node = anim ? anim.canvas : skinCanvas(image, 72, 40);
-          if (anim) (thumb as unknown as { _skinStop?: () => void })._skinStop = anim.stop;
+          const { node, stop } = skinNode(image, 72, 40);
+          if (stop) (thumb as unknown as { _skinStop?: () => void })._skinStop = stop;
           if (node) thumb.replaceChildren(node);
         };
         image.src = url;
@@ -462,10 +472,12 @@ function actionButtons(item: Item, options: DetailOptions): HTMLElement {
   const toggle = modSwitch(item, () => options.onChanged?.(item));
   if (toggle) actions.appendChild(toggle);
   if (item.kind === 'maps' && item.installed && item.installed.folder) actions.appendChild(amplifierButton(item.installed.folder));
-  // an installed background or playlist can be shown behind the app straight from its page
-  if ((item.kind === 'backgrounds' || item.kind === 'playlists') && item.installed && item.installed.folder) {
-    actions.appendChild(backgroundApplyButton(item.kind, item.installed.folder, item.name));
-  }
+  // an installed background or playlist is turned on/off straight from its page (independent: several may be off at once)
+  const bgSwitch = backgroundSwitch(item);
+  if (bgSwitch) actions.appendChild(bgSwitch);
+  // a themepack is turned on/off straight from its page (radio-style: one theme at a time)
+  const tSwitch = themeSwitch(item);
+  if (tSwitch) actions.appendChild(tSwitch);
   actions.appendChild(
     button('Open in browser', {
       kind: 'secondary',
@@ -535,8 +547,9 @@ export function buildDetail(item: Item, options: DetailOptions = {}): Detail {
   if (!item.local) {
     info.appendChild(actionButtons(item, options));
     if (item.kind === 'mods' && item.installed && (item.modId === 'recharge.gun' || item.installed.folder === 'recharge.gun')) main.appendChild(gunSettingsSection());
-    // Comments sit on the side (the details column), filling the space beside the tall preview.
-    if (item.kind !== 'games') info.appendChild(commentsSection(item));
+    // Comments sit on the side (the details column), filling the space beside the tall preview. Games and themepacks
+    // are curated (not user-uploaded) and carry no comment thread on the hub, so they show none.
+    if (item.kind !== 'games' && item.kind !== 'themes') info.appendChild(commentsSection(item));
   }
   return { element: root, dispose: () => dispose.forEach((fn) => fn()) };
 }

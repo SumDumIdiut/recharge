@@ -15,7 +15,15 @@ export type PageId = (typeof PAGES)[number];
 
 export const LIMITS = { dim: [0, 90], blur: [0, 24], interval: [5, 86400], fadeMs: [0, 5000] } as const;
 
+/** One background or playlist that is turned on. Several enabled at once rotate together behind the app. */
+export interface BgRef {
+  kind: 'backgrounds' | 'playlists';
+  folder: string;
+}
+
 export interface BgConfig {
+  /** Everything turned on. `source`/`background`/`playlist` below mirror the first entry (kept for older code). */
+  enabled: BgRef[];
   source: Source;
   background: string | null;
   playlist: string | null;
@@ -35,9 +43,43 @@ export interface BgConfig {
 }
 
 export const DEFAULTS: BgConfig = {
-  source: 'none', background: null, playlist: null, fit: 'cover', position: 'center', dim: 35, strength: 50, tint: null, blur: 0,
+  enabled: [], source: 'none', background: null, playlist: null, fit: 'cover', position: 'center', dim: 35, strength: 50, tint: null, blur: 0,
   interval: 300, shuffle: false, fadeMs: 1000, pauseUnfocused: true, stillOnly: false, pageDim: {},
 };
+
+/** The "kind:folder" string stored for a reference (folders never contain ':'). */
+export function refKey(ref: BgRef): string {
+  return ref.kind + ':' + ref.folder;
+}
+
+/** Parses a "kind:folder" reference; null for anything malformed or a path-like folder. */
+export function parseRef(value: unknown): BgRef | null {
+  if (typeof value !== 'string') return null;
+  const i = value.indexOf(':');
+  if (i <= 0) return null;
+  const kind = value.slice(0, i);
+  const folder = name(value.slice(i + 1));
+  if ((kind !== 'backgrounds' && kind !== 'playlists') || !folder) return null;
+  return { kind, folder };
+}
+
+/** The first enabled single-image/video background, if any. */
+function firstBackground(enabled: BgRef[]): string | null {
+  const ref = enabled.find((r) => r.kind === 'backgrounds');
+  return ref ? ref.folder : null;
+}
+
+/** The first enabled playlist, if any. */
+function firstPlaylist(enabled: BgRef[]): string | null {
+  const ref = enabled.find((r) => r.kind === 'playlists');
+  return ref ? ref.folder : null;
+}
+
+/** The legacy single-source fields that mirror an enabled set (its first entry). */
+function legacyOf(enabled: BgRef[]): { source: Source; background: string | null; playlist: string | null } {
+  const source: Source = enabled.length === 0 ? 'none' : enabled[0].kind === 'playlists' ? 'playlist' : 'background';
+  return { source, background: firstBackground(enabled), playlist: firstPlaylist(enabled) };
+}
 
 export function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const n = typeof value === 'number' ? value : Number.NaN;
@@ -60,11 +102,28 @@ function name(value: unknown): string | null {
 /** Turns whatever settings.get returned into a safe config: unknown or out-of-range values fall back to the defaults. */
 export function configFromSettings(raw: unknown): BgConfig {
   const s = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  // The legacy single-source fields still decide the set when no bgEnabled is stored (older files, other clients).
   const background = name(s.background);
   const playlist = name(s.backgroundPlaylist);
-  let source = oneOf(s.backgroundSource, SOURCES, background ? 'background' : 'none');
-  if (source === 'background' && !background) source = 'none';
-  if (source === 'playlist' && !playlist) source = 'none';
+  let legacySource = oneOf(s.backgroundSource, SOURCES, background ? 'background' : 'none');
+  if (legacySource === 'background' && !background) legacySource = 'none';
+  if (legacySource === 'playlist' && !playlist) legacySource = 'none';
+  let enabled: BgRef[];
+  if (Array.isArray(s.bgEnabled)) {
+    const seen = new Set<string>();
+    enabled = [];
+    for (const v of s.bgEnabled) {
+      const ref = parseRef(v);
+      if (ref && !seen.has(refKey(ref))) { seen.add(refKey(ref)); enabled.push(ref); }
+    }
+  } else if (legacySource === 'background' && background) {
+    enabled = [{ kind: 'backgrounds', folder: background }];
+  } else if (legacySource === 'playlist' && playlist) {
+    enabled = [{ kind: 'playlists', folder: playlist }];
+  } else {
+    enabled = [];
+  }
+  const legacy = legacyOf(enabled);
   const pageDim: Partial<Record<PageId, number>> = {};
   if (s.bgPageDim && typeof s.bgPageDim === 'object') {
     for (const page of PAGES) {
@@ -73,7 +132,7 @@ export function configFromSettings(raw: unknown): BgConfig {
     }
   }
   return {
-    source, background, playlist,
+    enabled, source: legacy.source, background: legacy.background, playlist: legacy.playlist,
     fit: oneOf(s.bgFit, FITS, DEFAULTS.fit),
     position: oneOf(s.bgPosition, POSITIONS, DEFAULTS.position),
     dim: clampInt(s.bgDim, 0, 90, DEFAULTS.dim),
@@ -89,10 +148,12 @@ export function configFromSettings(raw: unknown): BgConfig {
   };
 }
 
-/** The settings.set patch for a config (the keys the app saves). */
+/** The settings.set patch for a config (the keys the app saves). The legacy fields mirror the enabled set's first entry. */
 export function configToPatch(c: BgConfig): Record<string, unknown> {
+  const legacy = legacyOf(c.enabled);
   return {
-    backgroundSource: c.source, background: c.background, backgroundPlaylist: c.playlist, bgFit: c.fit, bgPosition: c.position,
+    bgEnabled: c.enabled.map(refKey),
+    backgroundSource: legacy.source, background: legacy.background, backgroundPlaylist: legacy.playlist, bgFit: c.fit, bgPosition: c.position,
     bgDim: c.dim, bgStrength: c.strength, bgTint: c.tint, bgBlur: c.blur, bgInterval: c.interval, bgShuffle: c.shuffle, bgFadeMs: c.fadeMs,
     bgPauseUnfocused: c.pauseUnfocused, bgStillOnly: c.stillOnly, bgPageDim: c.pageDim,
   };

@@ -5,10 +5,12 @@ import { imageBlobUrl } from '../lib/hub.js';
 import { loadInstalled } from '../lib/hub.js';
 import { attachRenderedPreview, wantsRenderedPreview } from '../lib/mapPreview.js';
 import { modSwitch } from './modSwitch.js';
+import { themeSwitch } from './themeSwitch.js';
+import { backgroundSwitch } from './backgroundSwitch.js';
 import { sourceBadge } from './sourceLink.js';
 import { styleName } from '../profile/render.js';
 import { watchStyle } from '../profile/store.js';
-import { itemRoute, KIND_LABEL, nameStyle, type Item, type Kind } from '../lib/library.js';
+import { isDefaultTheme, itemRoute, KIND_LABEL, nameStyle, type Item, type Kind } from '../lib/library.js';
 
 export const KIND_ICON: Record<Kind, string> = {
   maps: 'maps',
@@ -17,6 +19,7 @@ export const KIND_ICON: Record<Kind, string> = {
   backgrounds: 'backgrounds',
   playlists: 'play',
   games: 'gamepad',
+  themes: 'image',
 };
 
 /**
@@ -66,9 +69,16 @@ function coverCaption(item: Item): string {
  */
 export function showSkinFrame(box: HTMLElement, image: HTMLImageElement): boolean {
   const canvas = skinCanvas(image, box.clientWidth || 320, box.clientHeight || 180);
-  if (canvas) box.replaceChildren(canvas);
-  // No character frame (e.g. a sound-only skin): keep the original image as the fallback.
-  return !!canvas;
+  if (!canvas) return false; // no character frame (e.g. a sound-only skin): keep the cover
+  // Bake the drawn frame into an <img>, not a live <canvas>: an image keeps its pixels when the card is detached
+  // and re-attached (a tab switch, a grid reconcile), whereas WebKit blanks a canvas the moment it disconnects.
+  try {
+    const out = h('img', { className: 'skin-canvas', attrs: { alt: '', decoding: 'async', src: canvas.toDataURL() } });
+    box.replaceChildren(out);
+  } catch {
+    box.replaceChildren(canvas); // tainted canvas (shouldn't happen for same-origin blob images): keep the canvas
+  }
+  return true;
 }
 
 export function statusBadge(item: Item): HTMLElement | null {
@@ -189,8 +199,6 @@ export interface CardSelect {
   busy?: boolean;
 }
 
-const QUEUE_TEXT = { queued: 'Queued', installing: 'Installing…', installed: 'Installed', failed: 'Failed' };
-
 /**
  * A library card that can also be queued: the body still opens the details; the corner check toggles the queue
  * (a real button, so Tab and Space work). The card sits in a cell so the button is not nested inside the link.
@@ -220,11 +228,8 @@ export function selectableCard(item: Item, select: CardSelect): HTMLElement {
     go.addEventListener('click', select.onInstall);
     cell.appendChild(go);
   }
-  if (select.state) {
-    const line = h('div', { className: 'card-queue', text: QUEUE_TEXT[select.state] + (select.state === 'failed' && select.message ? ': ' + select.message : ''), attrs: { role: 'status' } });
-    if (select.state === 'failed') line.title = select.message || '';
-    cell.appendChild(line);
-  }
+  // Install progress is reported through the toast notification system (see pages/library.ts), not an
+  // on-card bar, so one tile installing never covers or reflows the rest of the grid.
   return cell;
 }
 
@@ -252,7 +257,13 @@ export function itemCard(item: Item): HTMLElement {
   });
   const media = h('div', { className: 'card-media kind-' + item.kind });
   media.appendChild(kindPlaceholder(item.kind, coverCaption(item)));
-  if (item.gallery.length > 0 && !item.local && item.kind === 'skins') {
+  if (isDefaultTheme(item)) {
+    // The built-in Recharge theme has no hub preview: show the Recharge logo on the classic green-glow field.
+    const box = h('div', { className: 'media-box card-img theme-default-art' });
+    box.appendChild(h('img', { attrs: { src: 'assets/logo.png', alt: '', loading: 'lazy' } }));
+    media.appendChild(box);
+    media.classList.add('has-img');
+  } else if (item.gallery.length > 0 && !item.local && item.kind === 'skins') {
     media.appendChild(skinMedia(item, media));
   } else if (item.gallery.length > 0 && !item.local) {
     media.appendChild(hubMedia(item, media));
@@ -282,7 +293,7 @@ export function itemCard(item: Item): HTMLElement {
   body.appendChild(badges);
   const source = sourceBadge(item);
   if (source) badges.appendChild(source);
-  const toggle = modSwitch(item, () => { void loadInstalled(true); });
+  const toggle = modSwitch(item, () => { void loadInstalled(true); }) || themeSwitch(item) || backgroundSwitch(item);
   if (toggle) badges.appendChild(toggle);
   card.appendChild(body);
   return card;

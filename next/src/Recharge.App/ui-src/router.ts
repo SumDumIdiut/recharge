@@ -34,6 +34,12 @@ export interface PageModule {
   saveState?(): unknown;
   restoreState?(state: unknown): void;
   filter?(query: string): void;
+  /**
+   * Handle a route change to the same page in place — no unmount/remount — keeping the page's existing DOM.
+   * Used so a side panel can open or close over a list without the list (or its grid) being torn down and
+   * rebuilt. Return true when handled; return/resolve false to let the router do a full remount instead.
+   */
+  updateRoute?(route: ParsedRoute): boolean | Promise<boolean>;
 }
 
 export type PageRegistry = Record<string, PageModule>;
@@ -216,6 +222,9 @@ export function parseRoute(hash: string): ParsedRoute {
   if (first === 'notebook' && segments.length === 1) {
     return { ...base, name: 'notebook', page: 'notebook', sidebar: 'notebook' };
   }
+  if (first === 'uploads' && segments.length === 1) {
+    return { ...base, name: 'uploads', page: 'uploads', sidebar: 'library' };
+  }
   if (first === 'settings') {
     if (segments.length === 1) {
       return {
@@ -383,6 +392,11 @@ export class Router {
 
   private async show(route: ParsedRoute): Promise<void> {
     if (this.current && this.current.key === route.hash) return;
+    // Same page module: let it update in place (open/close its side panel, change filters) instead of being
+    // unmounted and remounted. This keeps the page's DOM — lists and grids never flash or reload.
+    if (this.current && this.current.route.page === route.page && this.current.page.updateRoute) {
+      if (await this.updateInPlace(route)) return;
+    }
     const token = ++this.token;
     perfRouteStart(route.hash);
 
@@ -441,6 +455,29 @@ export class Router {
     this.current = { key: route.hash, route, page };
     perfRouteSettled(route.hash);
     this.ready();
+  }
+
+  /** Ask the current page to absorb a route change without a remount. Returns true if it did. */
+  private async updateInPlace(route: ParsedRoute): Promise<boolean> {
+    const entry = this.current;
+    if (!entry) return false;
+    const token = ++this.token;
+    let handled: boolean;
+    try {
+      const result = entry.page.updateRoute!(route);
+      handled = result && typeof (result as Promise<boolean>).then === 'function' ? await (result as Promise<boolean>) : (result as boolean);
+    } catch (error) {
+      console.error('updateRoute failed for ' + route.hash + ': ' + (error instanceof Error ? error.message : String(error)));
+      return false;
+    }
+    if (!handled) return false;
+    if (token !== this.token) return true;   // superseded by a newer navigation
+    this.previousHash = entry.key;
+    this.current = { key: route.hash, route, page: entry.page };
+    document.title = entry.page.title + ' · Recharge';
+    if (this.onRoute) this.onRoute(route);
+    this.ready();
+    return true;
   }
 
   private onHashChange(): void {

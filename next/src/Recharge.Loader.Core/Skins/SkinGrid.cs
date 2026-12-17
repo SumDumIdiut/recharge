@@ -2,40 +2,6 @@ using System;
 
 namespace Recharge.Loader.Core.Skins
 {
-    /// <summary>A template fitted to the image dimensions. Frame rows are numbered from the top.</summary>
-    public readonly struct SkinSheet
-    {
-        public int Cols { get; }
-        public int Rows { get; }
-        private readonly int _imageHeight, _cellSize;
-        private readonly double _scaleX, _scaleY;
-
-        internal SkinSheet(int cols, int rows, int imageHeight, int cellSize, double scaleX, double scaleY)
-        {
-            Cols = cols;
-            Rows = rows;
-            _imageHeight = imageHeight;
-            _cellSize = cellSize;
-            _scaleX = scaleX;
-            _scaleY = scaleY;
-        }
-
-        /// <summary>Frame bounds in Unity's bottom-up pixel coordinates, excluding the gutters.</summary>
-        public (int X, int Y, int Width, int Height) Frame(int row, int col)
-        {
-            int pitch = _cellSize + SkinGrid.Gutter;
-            int left = SkinGrid.Gutter + col * pitch;
-            int top = SkinGrid.Gutter + row * pitch;
-            int x = Scale(left, _scaleX);
-            int y = Scale(top, _scaleY);
-            int right = Scale(left + _cellSize, _scaleX);
-            int bottom = Scale(top + _cellSize, _scaleY);
-            return (x, _imageHeight - bottom, right - x, bottom - y);
-        }
-
-        private static int Scale(int value, double scale) => (int)Math.Round(value * scale, MidpointRounding.AwayFromZero);
-    }
-
     /// <summary>
     /// The Unity-free maths behind skin sheets, ported from SkinMod's GridSheet / SkinController.
     /// A sheet has a 2px gutter around and between cells. Templates can mark these gutters with magenta guide lines.
@@ -44,9 +10,12 @@ namespace Recharge.Loader.Core.Skins
     public static class SkinGrid
     {
         public const int Gutter = 2;
-        public const int PlayerCols = 9;
+        public const int GridLineSearchRadius = 3;
+        public const int GridLineColorTolerance = 60;
+
+        private const int PlayerCols = 9;
         private const int PlayerCellSize = 256;
-        private const int DashCellSize = 128;
+        private const int PlayerCellPitch = PlayerCellSize + Gutter;
 
         /// <summary>Downloads/Character frames are 256x256; a sheet's cells scale against this.</summary>
         public const float ReferenceCellSize = PlayerCellSize;
@@ -59,41 +28,103 @@ namespace Recharge.Loader.Core.Skins
         public const int DashRows = 1;
         public const int DashFrontFrames = 7;
 
-        public static bool TryPlayerSheet(int width, int height, out SkinSheet sheet) =>
-            TrySheet(width, height, PlayerCols, SupportedRowClipNames.Length, PlayerCellSize, out sheet);
-
-        public static bool TryDashSheet(int width, int height, out SkinSheet sheet) =>
-            TrySheet(width, height, DashCols, DashRows, DashCellSize, out sheet);
-
-        // Keep this dimension rule in sync with the app preview (skinThumb.ts).
-        private static bool TrySheet(int width, int height, int cols, int rows, int referenceCellSize, out SkinSheet sheet)
+        /// <summary>cell = (size - gutter) / count - gutter, in integer maths. False when a cell would be empty.</summary>
+        public static bool TryCellSize(int width, int height, int cols, int rows, out int cellW, out int cellH)
         {
-            sheet = default;
-            if (width <= 0 || height <= 0) return false;
+            cellW = 0;
+            cellH = 0;
+            if (cols <= 0 || rows <= 0) return false;
+            cellW = (width - Gutter) / cols - Gutter;
+            cellH = (height - Gutter) / rows - Gutter;
+            return cellW > 0 && cellH > 0;
+        }
 
-            int pitch = Math.Min((width - 1) / cols, (height - 1) / rows);
-            int right = width - cols * pitch;
-            int bottom = height - rows * pitch;
-            int templateW = cols * (referenceCellSize + Gutter) + Gutter;
-            int templateH = rows * (referenceCellSize + Gutter) + Gutter;
-            double scaleX = (double)width / templateW;
-            double scaleY = (double)height / templateH;
-            bool scaled = Math.Min(scaleX, scaleY) * referenceCellSize >= 4
-                && Math.Abs((long)width * templateH - (long)height * templateW) <= (templateW + templateH) / 2.0;
-            bool fixedGutters = pitch >= Gutter + 4 && right >= 1 && right <= Gutter && bottom >= 1 && bottom <= Gutter;
+        /// <summary>GridSheet.IsGridLineColor: near the magenta (255,0,220) and nearly opaque.</summary>
+        public static bool IsGridLineColor(byte r, byte g, byte b, byte a) =>
+            Math.Abs(r - 255) + Math.Abs(g - 0) + Math.Abs(b - 220) <= GridLineColorTolerance && a > 200;
 
-            // A template drawn at a different frame size keeps both 2px outer gutters.
-            // Keep the original coordinates if a native-sized sheet lost an outer pixel.
-            if (fixedGutters && (!scaled || pitch == referenceCellSize + Gutter || (right == Gutter && bottom == Gutter)))
+        /// <summary>Recognizes the standard player template at fixed offsets, even with its guide layer hidden.</summary>
+        public static bool LooksLikePlayerGrid(byte[] rgba, int width, int height, int cols, int rows, out int cellW, out int cellH)
+        {
+            if (rgba == null) throw new ArgumentNullException(nameof(rgba));
+            if (cols == PlayerCols && rows == SupportedRowClipNames.Length
+                && width == cols * PlayerCellPitch + Gutter && height == rows * PlayerCellPitch + Gutter
+                && HasTransparentPlayerGutters(rgba, width, height))
             {
-                sheet = new SkinSheet(cols, rows, height, pitch - Gutter, 1, 1);
+                cellW = cellH = PlayerCellSize;
                 return true;
             }
+            return LooksLikeGrid(rgba, width, height, cols, rows, out cellW, out cellH);
+        }
 
-            // A resized export scales the gutters and frames together.
-            if (!scaled) return false;
-            sheet = new SkinSheet(cols, rows, height, referenceCellSize, scaleX, scaleY);
+        private static bool HasTransparentPlayerGutters(byte[] rgba, int width, int height)
+        {
+            if (rgba.Length < width * height * 4) return false;
+            int firstCell = -1;
+            bool hasMultipleFrames = false;
+            for (int y = 0; y < height; y++)
+            {
+                bool gutterRow = y % PlayerCellPitch < Gutter;
+                for (int x = 0; x < width; x++)
+                {
+                    if (rgba[(y * width + x) * 4 + 3] == 0) continue;
+                    if (gutterRow || x % PlayerCellPitch < Gutter) return false;
+                    if (hasMultipleFrames) continue;
+
+                    int cell = (y / PlayerCellPitch) * PlayerCols + x / PlayerCellPitch;
+                    if (firstCell < 0) firstCell = cell;
+                    else if (cell != firstCell) hasMultipleFrames = true;
+                }
+            }
+            // A standalone sprite on a template-sized canvas can fit entirely inside one cell.
+            return hasMultipleFrames;
+        }
+
+        /// <summary>GridSheet.LooksLikeGrid, tolerant of resize and recompress blur (not an exact pixel match).</summary>
+        public static bool LooksLikeGrid(byte[] rgba, int width, int height, int cols, int rows, out int cellW, out int cellH)
+        {
+            if (rgba == null) throw new ArgumentNullException(nameof(rgba));
+            cellW = (width - Gutter) / cols - Gutter;
+            cellH = (height - Gutter) / rows - Gutter;
+            if (cellW <= 0 || cellH <= 0) return false;
+            if (rgba.Length < width * height * 4) return false;
+
+            if (!HasGridLineNear(rgba, width, height, 0, 0)) return false;
+            if (!HasGridLineNear(rgba, width, height, 0, height - 1)) return false;
+            if (cols > 1)
+            {
+                int xDivider = Gutter + cellW;
+                if (xDivider >= width || !HasGridLineNear(rgba, width, height, xDivider, 0)) return false;
+            }
             return true;
+        }
+
+        private static bool HasGridLineNear(byte[] px, int w, int h, int x, int y)
+        {
+            for (int dy = -GridLineSearchRadius; dy <= GridLineSearchRadius; dy++)
+            {
+                int sy = y + dy;
+                if (sy < 0 || sy >= h) continue;
+                for (int dx = -GridLineSearchRadius; dx <= GridLineSearchRadius; dx++)
+                {
+                    int sx = x + dx;
+                    if (sx < 0 || sx >= w) continue;
+                    int i = (sy * w + sx) * 4;
+                    if (IsGridLineColor(px[i], px[i + 1], px[i + 2], px[i + 3])) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Lower-left pixel of a cell. Rows are numbered from the top of the sheet but pixels are bottom-up,
+        /// hence the flip (SkinController.GetCustomCellSprite).
+        /// </summary>
+        public static void CellOrigin(int row, int frame, int sheetRows, int cellW, int cellH, out int x, out int y)
+        {
+            int rowFromBottom = sheetRows - 1 - row;
+            x = Gutter + frame * (cellW + Gutter);
+            y = Gutter + rowFromBottom * (cellH + Gutter);
         }
 
         /// <summary>The scale of a sheet's cells against the 256px reference frame.</summary>
@@ -114,31 +145,20 @@ namespace Recharge.Loader.Core.Skins
         }
 
         /// <summary>
-        /// The average opaque colour (0..1 per channel) inside the frames or across the whole standalone sprite.
+        /// The average opaque, non-guide-line colour (0..1 per channel), used to tint clips with no row; null when there is none.
         /// </summary>
-        public static bool TryAverageColor(byte[] rgba, int width, int height, SkinSheet sheet, out float r, out float g, out float b)
+        public static bool TryAverageColor(byte[] rgba, out float r, out float g, out float b)
         {
             long sr = 0, sg = 0, sb = 0;
             int count = 0;
-            for (int row = 0; row < Math.Max(1, sheet.Rows); row++)
+            for (int i = 0; i + 3 < rgba.Length; i += 4)
             {
-                for (int col = 0; col < Math.Max(1, sheet.Cols); col++)
-                {
-                    var (x, y, w, h) = sheet.Cols == 0 ? (0, 0, width, height) : sheet.Frame(row, col);
-                    for (int line = y; line < y + h; line++)
-                    {
-                        int start = (line * width + x) * 4;
-                        int end = start + w * 4;
-                        for (int i = start; i < end; i += 4)
-                        {
-                            if (rgba[i + 3] < 200) continue;
-                            sr += rgba[i];
-                            sg += rgba[i + 1];
-                            sb += rgba[i + 2];
-                            count++;
-                        }
-                    }
-                }
+                if (rgba[i + 3] < 200) continue;
+                if (IsGridLineColor(rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3])) continue;
+                sr += rgba[i];
+                sg += rgba[i + 1];
+                sb += rgba[i + 2];
+                count++;
             }
             if (count == 0)
             {

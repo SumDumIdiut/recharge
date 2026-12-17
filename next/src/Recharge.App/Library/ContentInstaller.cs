@@ -7,7 +7,7 @@ using Recharge.Core.Json;
 
 namespace Recharge.App.Library
 {
-    public enum ContentKind { Mod, Skin, Background, Playlist }
+    public enum ContentKind { Mod, Skin, Background, Playlist, Theme }
 
     /// <summary>
     /// Installs, updates and removes hub mods, skins, backgrounds and playlists, each as a folder under one root, following the
@@ -212,6 +212,15 @@ namespace Recharge.App.Library
                     using ZipArchive zip = FolderStore.OpenZip(package);
                     FolderStore.ExtractSafely(zip, tmp);
                     if (Directory.GetFiles(tmp, "*", SearchOption.AllDirectories).Length == 0) throw new InvalidOperationException("the skin package is empty");
+                    return null;
+                }
+                case ContentKind.Theme:
+                {
+                    using ZipArchive zip = FolderStore.OpenZip(package);
+                    FolderStore.ExtractSafely(zip, tmp);
+                    string manifest = Path.Combine(tmp, "themepack.json");
+                    if (!File.Exists(manifest) && FlattenSingleRootFolder(tmp)) manifest = Path.Combine(tmp, "themepack.json");
+                    if (!File.Exists(manifest)) throw new InvalidOperationException("the package is missing themepack.json");
                     return null;
                 }
                 case ContentKind.Background:

@@ -18,7 +18,8 @@ export function lazyImage(src: string, alt: string, ratio = '16 / 9'): HTMLEleme
 
 type LazyImage = HTMLImageElement & { dataset: DOMStringMap };
 
-function attachLazy(root: HTMLElement): void {
+/** Wire up any data-src images in a freshly built card so they load lazily as it scrolls into view. */
+export function attachLazy(root: HTMLElement): void {
   const images = Array.from(root.querySelectorAll('img[data-src]')) as LazyImage[];
   if (images.length === 0) return;
 

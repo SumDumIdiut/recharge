@@ -1,5 +1,5 @@
 import { getSettings } from './api.js';
-import { applyAll, applyTheme, startEventWatch } from './theme.js';
+import { applyAll, applyTheme, ensureEventPack, startEventWatch } from './theme.js';
 import { initEventMusic } from './eventMusic.js';
 import { applyNavAnim } from './navAnim.js';
 import { setSidebarCollapsed } from '../shell.js';
@@ -14,8 +14,11 @@ export async function bootSettings(): Promise<void> {
     const settings = await getSettings();
     if (settings.sidebarCollapsed) setSidebarCollapsed(true);
     await applyAll(settings);
+    // While an event runs its pack is auto-installed; on "auto" its look also wins, but an explicit Themes-tab pick is kept.
+    void ensureEventPack(settings.theme);
   } catch {
     /* No bridge or unreadable settings: keep the defaults. */
+    void ensureEventPack();
   }
 }
 

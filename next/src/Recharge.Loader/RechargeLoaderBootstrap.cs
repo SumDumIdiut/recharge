@@ -33,10 +33,6 @@ public static class RechargeLoaderBootstrap
     public static string ResolveSavePath(string path) => Recharge.Module.Maps.RechargeMapsModule.ResolveSavePath(path);
     public static string ResolveSavePreference(string key) => Recharge.Module.Maps.RechargeMapsModule.ResolveSavePreference(key);
     public static void NativeSaveComplete() => Recharge.Module.Maps.RechargeMapsModule.NativeSaveComplete();
-    public static void NativeCourseStopped(courseScript course, GameObject player, bool finished, float time) =>
-        Recharge.Module.Maps.RechargeMapsModule.NativeCourseStopped(course, player, finished, time);
-    public static void NativeCheckpointEntered(checkpointScript checkpoint, Collider2D other) =>
-        Recharge.Module.Maps.RechargeMapsModule.NativeCheckpointEntered(checkpoint, other);
 
     public static void Init(pauseMenuScript menu)
     {
@@ -54,14 +50,6 @@ public static class RechargeLoaderBootstrap
 
         ConnectSharedLink();
         LoadBuiltins(menu);
-        DiscordPuzzleButton.Install(menu);
-        PuzzleRainbowMenu.Install(menu);
-        _events.On(RechargeEvents.SceneLoaded, _ =>
-        {
-            var liveMenu = PauseMenuHelper.FindMenu();
-            DiscordPuzzleButton.Install(liveMenu);
-            PuzzleRainbowMenu.Install(liveMenu);
-        });
         if (SharedLink != null) _ = SharedLink.ConnectAsync();
 
         var modsRoot = ModsRoot;

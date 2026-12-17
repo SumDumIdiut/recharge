@@ -1,6 +1,8 @@
 import type { Settings } from './api.js';
 import { call } from '../bridge.js';
 import { applyBackgroundSettings, backgroundLayer } from '../backgrounds/index.js';
+import { loadInstalled, loadKind } from '../lib/hub.js';
+import { applyCachedTokens, applyPackLook, clearPackLook, loadPacks } from '../themes/pack.js';
 
 /**
  * The look of the app. Classic is the default token set in tokens.css; Halloween overrides the tokens only (flat colours, no blur,
@@ -95,8 +97,9 @@ interface EventFlags { halloween: boolean; christmas: boolean }
  * "auto" for everyone, or when a user has picked "Christmas" by hand (that pick does nothing once the event ends).
  */
 export function effectiveTheme(flags: EventFlags, choice: string): AppliedTheme {
-  if (choice === 'classic' || choice === 'halloween') return choice;
-  if (choice === 'christmas') return flags.christmas ? 'christmas' : 'classic';
+  // An explicit pick (its themepack is installed and turned on in the Themes tab) always wins, event or not.
+  if (choice === 'classic' || choice === 'halloween' || choice === 'christmas') return choice;
+  // "auto" follows the running event.
   if (flags.christmas) return 'christmas';
   if (flags.halloween) return 'halloween';
   return 'classic';
@@ -147,11 +150,64 @@ export function applyTheme(next: string): void {
   ensureStyle();
   choice = next;
   const theme = effectiveTheme(flags, choice);
-  if (theme === 'classic') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', theme);
+  if (theme === 'classic') { document.documentElement.removeAttribute('data-theme'); clearPackLook(); }
+  else {
+    document.documentElement.setAttribute('data-theme', theme);
+    // The bundled theme paints now; a hub themepack refines its colours/backdrop over the top (cached tokens first, so
+    // a pack's own colours survive offline). Fire-and-forget: the look is never blocked on the hub.
+    applyCachedTokens(theme);
+    void refreshPackLook(theme);
+  }
   // A hidden background video shouldn't keep decoding: the layer checks the theme in its playback rule.
   backgroundLayer()?.syncPlayback();
   for (const fn of listeners) { try { fn(); } catch { /* one bad listener */ } }
+}
+
+/** Finds the hub themepack for the shown theme and paints its look (tokens + backdrop + logo) over the bundled one. */
+async function refreshPackLook(theme: AppliedTheme): Promise<void> {
+  if (theme === 'classic') { clearPackLook(); return; }
+  try {
+    const packs = await loadPacks();
+    const pack = packs.find((p) => p.theme === theme || themeForEvent(p.event) === theme) || null;
+    await applyPackLook(pack);
+  } catch { /* hub offline: the bundled theme and any cached tokens stay */ }
+}
+
+/** The theme shown right now (the saved choice resolved against the running events) — which Themes-tab toggle is on. */
+export function currentTheme(): AppliedTheme {
+  return effectiveTheme(flags, choice);
+}
+
+/** The app theme a hub themepack maps to, from its event key. (The pack's own tokens/assets take over this look over time.) */
+export function themeForEvent(event: string | null | undefined): AppliedTheme | null {
+  if (event === 'christmas2026') return 'christmas';
+  if (event === 'halloween2026') return 'halloween';
+  return null;
+}
+
+/** The event running now (if any), as its flag key. */
+function runningEvent(): string | null {
+  return flags.christmas ? 'christmas2026' : flags.halloween ? 'halloween2026' : null;
+}
+
+/**
+ * Boot step: while an event runs, its themepack is the look (the event wins over a saved choice), and the pack is
+ * auto-installed if it isn't already, so it shows as installed in the Themes tab and its files are local. The look
+ * shows at once from the bundled theme; the install is a background top-up and a hub without themes yet is fine.
+ */
+export async function ensureEventPack(savedChoice = 'auto'): Promise<void> {
+  const event = runningEvent();
+  const theme = themeForEvent(event);
+  if (!event || !theme) return;
+  // On "auto" the event look wins on boot; an explicit pick from the Themes tab is kept (it was already applied).
+  if (savedChoice === 'auto') applyTheme('auto');
+  try {
+    const [themes, installed] = await Promise.all([loadKind('themes'), loadInstalled()]);
+    const pack = themes.find((t) => t.event === event);
+    if (!pack) return;
+    const have = (installed.themes || []).some((t) => t.hubId === pack.id);
+    if (!have) await call('library.install', { kind: 'themes', id: pack.id });
+  } catch { /* offline, or the hub has no themes yet: the bundled look still shows */ }
 }
 
 /** Applies the theme and the background (picture, video or playlist) from the saved settings. Returns a short note when the background couldn't be shown. */

@@ -3,8 +3,22 @@
 .create-card { position: relative; }
 .create-card[hidden] { display: none; }
 .create-meta { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
-.create-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+/* A card's buttons sit in one tidy row pushed to the bottom; the status note lives on its own line above. */
+.create-card .card-body { display: flex; flex-direction: column; }
+.create-note { margin-top: 8px; font-size: 16px; overflow-wrap: anywhere; }
+.create-note.error { color: var(--danger); }
+.create-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; }
 .create-card .btn { height: 32px; padding: 0 12px; font-size: 18px; }
+
+/* The screenshot editor in the Edit dialog: a wrap of thumbnails, each with a corner remove button. */
+.edit-shots { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.edit-shot { position: relative; width: 104px; height: 68px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
+.edit-shot img { width: 100%; height: 100%; object-fit: cover; }
+.edit-shot.is-broken { opacity: .5; }
+.edit-shot.is-new { padding: 6px; }
+.edit-shot-name { font-size: 13px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-all; }
+.edit-shot-x { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; line-height: 18px; text-align: center; border-radius: 50%; border: none; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; font-size: 16px; }
+.edit-shot-x:hover { background: var(--danger); }
 .create-card .card-media { cursor: default; }
 .card-media .card-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .template-banner { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
@@ -38,7 +52,7 @@
 .upload-gh-line { color: var(--text-dim); font-size: 16px; overflow-wrap: anywhere; }
 .upload-gh-line.is-off { opacity: .8; }
 .upload-gh-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.upload-gh-actions .mod-switch { margin-left: auto; }
+.upload-gh-actions .mod-switch { margin-left: 0; }
 
 /* The author is locked to the signed-in account. */
 .upload-form .input.is-locked { opacity: .7; cursor: not-allowed; }

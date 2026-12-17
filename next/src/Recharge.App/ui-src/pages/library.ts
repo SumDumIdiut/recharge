@@ -8,7 +8,7 @@ import { tabs } from '../components/tabs.js';
 import { selectControl } from '../components/select.js';
 import { skeletonCards } from '../components/skeleton.js';
 import { button } from '../components/button.js';
-import { cardGrid } from '../components/cardGrid.js';
+import { attachLazy } from '../components/cardGrid.js';
 import { emptyState, errorState } from '../components/emptyState.js';
 import { itemCard, selectableCard, setCellSelected, imagesSettled } from '../components/itemCard.js';
 import { call } from '../bridge.js';
@@ -21,12 +21,12 @@ import { buildDetail, loadingDetail, notFoundDetail, type Detail, type DetailOpt
 import { clearCache, loadInstalled, loadKind, onHubChange, peekInstalled, peekKind } from '../lib/hub.js';
 import { perfRouteData } from '../perf.js';
 import {
-  actionsOf, annotate, HUB_BASE, installedItems, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
+  actionsOf, annotate, defaultThemeItem, HUB_BASE, installedItems, isDefaultTheme, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
   type InstalledData, type Item, type Kind, type Lists, type Sort,
 } from '../lib/library.js';
 
-/** The Library groups everything by kind: Maps, Mods, Skins, Games and Backgrounds (which includes playlists). */
-type Group = 'maps' | 'mods' | 'skins' | 'games' | 'backgrounds';
+/** The Library groups everything by kind: Maps, Mods, Skins, Games, Backgrounds (which includes playlists) and Themes. */
+type Group = 'maps' | 'mods' | 'skins' | 'games' | 'backgrounds' | 'themes';
 type View = 'installed' | 'browse' | 'updates' | 'uploads';
 /** view null = not chosen yet: Installed when this kind has anything installed, else Browse. */
 type State = { kind: Group; view: View | null; show: 'all' | Kind; sort: Sort; q: string };
@@ -39,6 +39,7 @@ const GROUPS: Record<Group, GroupInfo> = {
   skins: { label: 'Skins', icon: 'skins', kinds: ['skins'], views: ['browse'], empty: 'Skins you install show up here.' },
   backgrounds: { label: 'Backgrounds', icon: 'backgrounds', kinds: ['backgrounds', 'playlists'], views: ['browse'], empty: 'Backgrounds and playlists you install show up here.' },
   games: { label: 'Games', icon: 'gamepad', kinds: ['games'], views: ['browse'], empty: 'Games you install show up here.' },
+  themes: { label: 'Themes', icon: 'image', kinds: ['themes'], views: ['browse'], empty: 'Themes you install show up here.' },
 };
 const GROUP_IDS = Object.keys(GROUPS) as Group[];
 const VIEW_LABEL: Record<View, string> = { installed: 'Installed', browse: 'Browse', updates: 'Updates', uploads: 'Your uploads' };
@@ -53,6 +54,9 @@ let lastList: State = { ...DEFAULT_STATE };
 let state: State = { ...DEFAULT_STATE };
 let page: PageTemplateElement | null = null;
 let generation = 0;
+// Bumped whenever the detail panel is opened or closed, so a slow panel load can't land after it was replaced
+// or dismissed. Separate from `generation` (the page mount) so opening a panel never cancels list loads.
+let panelGen = 0;
 
 let lists: Lists = emptyLists();
 let errors: Partial<Record<Kind, string>> = {};
@@ -67,6 +71,15 @@ let summary: HTMLElement | null = null;
 let listHost: HTMLElement | null = null;
 let detail: Detail | null = null;
 let renderTimer = 0;
+// Signature of the grid currently drawn, so render() can skip rebuilding it when nothing it shows changed.
+let lastGridSig = '';
+// The live card grid, kept across renders so cards (and their loaded thumbnails) can be reused: a render that
+// only changes some items (an install, an uninstall) rebuilds just those cards, never the whole grid.
+let gridEl: HTMLElement | null = null;
+// Every card ever built, kept by item key. A tile, once drawn, is reused for the life of the session: switching
+// tabs, searching, sorting, installing — none of it rebuilds a tile, so no thumbnail ever reloads. A card is
+// rebuilt only when its own look changes (its data-sig), and the new node then replaces the cached one.
+const cardCache = new Map<string, HTMLElement>();
 
 // The install queue: click a card's corner check to queue it, then install them all one after the other.
 type QueueState = { state: 'queued' | 'installing' | 'installed' | 'failed'; message?: string };
@@ -80,7 +93,7 @@ const canQueue = (item: Item): boolean => state.view === 'browse' && actionsOf(i
 const painted = new Map<HTMLElement, string>();
 
 function emptyLists(): Lists {
-  return { maps: null, mods: null, skins: null, backgrounds: null, playlists: null, games: null };
+  return { maps: null, mods: null, skins: null, backgrounds: null, playlists: null, games: null, themes: null };
 }
 
 const groupKinds = (): Kind[] => GROUPS[state.kind].kinds;
@@ -123,6 +136,9 @@ function modeItems(): Item[] {
   const withStatus: Lists = emptyLists();
   for (const kind of KINDS) withStatus[kind] = lists[kind] ? annotate(lists[kind] as Item[], installed) : null;
   const kinds = groupKinds();
+  // The built-in Default Recharge theme sits alongside the hub packs in the Themes tab (not in the Updates view).
+  const withDefault = (list: Item[]): Item[] =>
+    kinds.includes('themes') && currentView() !== 'updates' && !list.some(isDefaultTheme) ? [defaultThemeItem(), ...list] : list;
   if (currentView() === 'browse') {
     const out: Item[] = [];
     const seen = new Set<string>();
@@ -131,10 +147,10 @@ function modeItems(): Item[] {
     for (const item of installedItems(installed, lists)) {
       if (item.local && kinds.includes(item.kind) && !seen.has(item.kind + ':' + item.id)) out.push(item);
     }
-    return out;
+    return withDefault(out);
   }
   const mine = installedItems(installed, lists).filter((item) => kinds.includes(item.kind));
-  return currentView() === 'updates' ? updatesOf(mine) : mine;
+  return currentView() === 'updates' ? updatesOf(mine) : withDefault(mine);
 }
 
 function loadingNow(): boolean {
@@ -274,13 +290,16 @@ function renderBar(shown: number): void {
   ]);
   paintInto(actionsHost, 'a' + uploadsOn + state.kind, () => [
     // "New map" now lives in the Amplifier side tab; the bar keeps Export / Upload / Refresh.
-    ...(!uploadsOn ? [exportTemplateMenu()] : []),
-    button('Upload', {
-      kind: 'primary',
-      icon: 'plus',
-      title: 'Publish a mod, map or skin to the hub',
-      onClick: () => startUpload(),
-    }),
+    // Themes are not uploadable; hide Upload and Export template for them.
+    ...(!uploadsOn && state.kind !== 'themes' ? [exportTemplateMenu()] : []),
+    ...(!uploadsOn && state.kind !== 'themes'
+      ? [button('Upload', {
+          kind: 'primary',
+          icon: 'plus',
+          title: 'Publish a mod, map or skin to the hub',
+          onClick: () => startUpload(),
+        })]
+      : []),
     // "Your uploads" now lives in the account menu (your profile). Here we only offer the way back.
     ...(uploadsOn
       ? [button('Back to library', {
@@ -378,12 +397,15 @@ async function runItems(items: Item[]): Promise<void> {
   queueRunning = true;
   const token = generation;
   for (const item of items) queueState.set(itemKey(item), { state: 'queued' });
-  render();
+  // No full grid re-render while installing: the other tiles stay put (and keep their thumbnails) and
+  // progress is reported by toasts and the queue bar. We only re-render once, after everything is done.
+  renderQueueBar();
+  toast('Installing ' + (items.length === 1 ? items[0].name : items.length + ' items') + '…', 'info');
   let ok = 0;
   for (const item of items) {
     const key = itemKey(item);
     queueState.set(key, { state: 'installing' });
-    render();
+    renderQueueBar();
     try {
       if (item.kind === 'games') await call('games.install', { id: item.id });
       else await call(item.status === 'update' ? 'library.update' : 'library.install', { kind: item.kind, id: item.id, ...(item.kind === 'maps' ? { otherNames: (lists.maps || []).map((m) => m.name) } : {}) });
@@ -392,7 +414,7 @@ async function runItems(items: Item[]): Promise<void> {
     } catch (error) {
       queueState.set(key, { state: 'failed', message: describeError(error) });
     }
-    if (token === generation) render();
+    renderQueueBar();
   }
   queueRunning = false;
   clearCache();
@@ -431,6 +453,7 @@ function render(): void {
   const host = listHost;
   if (state.view === 'uploads') {
     // Your hub submissions, drawn by the account's own view.
+    lastGridSig = '';
     renderBar(0);
     summary?.replaceChildren();
     if (!uploads) uploads = uploadsView();
@@ -440,6 +463,7 @@ function render(): void {
   }
   if (!state.view) {
     // Waiting for the installed scan to choose between Installed and Browse.
+    lastGridSig = '';
     renderBar(0);
     summary?.replaceChildren();
     host.replaceChildren(skeletonCards(8));
@@ -449,11 +473,26 @@ function render(): void {
   let items = modeItems().filter((item) => state.show === 'all' || item.kind === state.show);
   if (state.q) items = items.filter((item) => matchesQuery(item, state.q));
   items = sortItems(items, state.sort);
+  // Default Recharge always leads the Themes list, whatever the sort.
+  const di = items.findIndex(isDefaultTheme);
+  if (di > 0) items.unshift(items.splice(di, 1)[0]);
   renderBar(items.length);
   renderSummary();
 
   const loading = loadingNow();
-  const nodes: Node[] = [];
+
+  // Everything the grid draws, boiled down to a string. If it matches the grid already on screen, we leave the
+  // DOM — and every thumbnail it has already loaded — exactly in place. This is what stops the grid flashing or
+  // reloading on a detail-panel open, a no-op background refresh, or an install that only touched the queue bar.
+  const grpErrs = currentView() === 'browse' ? groupKinds().map((k) => errors[k] || '').join(',') : '';
+  const sig = JSON.stringify([
+    currentView(), state.kind, state.show, state.sort, state.q, loading, grpErrs, installedError,
+    items.map((it) => { const k = itemKey(it); return k + ':' + (it.status || '') + ':' + (queue.has(k) ? 'q' : '') + ':' + (queueState.get(k)?.state || ''); }),
+  ]);
+  if (sig === lastGridSig && host.childElementCount > 0) { renderQueueBar(); return; }
+  lastGridSig = sig;
+
+  const nodes: HTMLElement[] = [];
 
   if (currentView() === 'browse') {
     for (const kind of groupKinds()) {
@@ -470,28 +509,82 @@ function render(): void {
     nodes.push(errorState('Your installed items could not be read (' + installedError + ').', () => void fetchInstalled(true)));
   }
 
+  // The grid is drawn from the persistent card cache: every tile is reused for the life of the session. Switching
+  // tabs, searching, sorting, installing or uninstalling only reorders the same nodes (and builds any item never
+  // seen before) — a tile is never torn down and rebuilt, so its thumbnail never reloads. The grid container is
+  // kept too, so even leaving and re-entering a tab keeps the exact same DOM.
   if (items.length > 0) {
-    nodes.push(cardGrid(items, (item) => {
-      const key = itemKey(item);
-      if (!canQueue(item) && !queue.has(key)) return itemCard(item);
-      return selectableCard(item, {
-        key,
-        selected: queue.has(key),
-        canSelect: canQueue(item) && !queueRunning,
-        state: queueState.get(key)?.state,
-        message: queueState.get(key)?.message,
-        onToggle: () => toggleQueued(item),
-        onInstall: () => void runItems([item]),
-        busy: queueRunning,
-      });
-    }, { minWidth: 220 }));
+    if (!gridEl) { gridEl = h('div', { className: 'card-grid' }); gridEl.style.setProperty('--card-min', '220px'); }
+    reconcileGrid(gridEl, items.map(getCell));
+    nodes.push(gridEl);
   } else if (loading) {
     nodes.push(skeletonCards(8));
   } else if (nodes.length === 0) {
     nodes.push(emptyForView());
   }
-  host.replaceChildren(...nodes);
+  // Reconcile the host too, so the grid container (and every live canvas inside it) is never detached when the
+  // host already holds it — detaching a <canvas> subtree blanks it in WebKit just as moving one card would.
+  reconcileGrid(host, nodes);
   renderQueueBar();
+}
+
+/**
+ * Updates the grid's children to exactly `desired`, in order, with the fewest DOM moves: a card that is already
+ * in its right place is never touched — not detached, not re-inserted. This matters because moving a <canvas>
+ * (a skin thumbnail) in WebKit blanks it; it also keeps the grid genuinely constant, so a tile never flickers.
+ * Only cards that were removed drop out, and only new or reordered cards are inserted.
+ */
+function reconcileGrid(grid: HTMLElement, desired: HTMLElement[]): void {
+  const wanted = new Set<HTMLElement>(desired);
+  for (const child of Array.from(grid.children) as HTMLElement[]) {
+    if (!wanted.has(child)) grid.removeChild(child); // gone from the list (uninstalled local, filtered out)
+  }
+  let ref = grid.firstChild;
+  for (const node of desired) {
+    if (ref === node) { ref = ref.nextSibling; continue; } // already in place: leave it exactly as it is
+    grid.insertBefore(node, ref);                          // new, or moved into position
+  }
+}
+
+/**
+ * The card for an item, from the cache. A cached tile whose look is unchanged (same data-sig) is returned as-is —
+ * the very same DOM node, with every thumbnail it has already loaded still in place. Only a brand-new item, or one
+ * whose look changed, is built (and lazily wired) once, then cached. This is what keeps the grid constant.
+ */
+function getCell(item: Item): HTMLElement {
+  const key = itemKey(item);
+  const cached = cardCache.get(key);
+  if (cached && cached.dataset.sig === cardSig(item)) return cached;
+  const cell = buildCell(item);
+  attachLazy(cell);
+  cardCache.set(key, cell);
+  return cell;
+}
+
+/** Everything about an item that changes how its card looks, so a render can tell which cards actually need rebuilding. */
+function cardSig(item: Item): string {
+  const key = itemKey(item);
+  return [item.status || '', canQueue(item) ? 'c' : '', queue.has(key) ? 'q' : '', queueState.get(key)?.state || '', queueRunning ? 'r' : ''].join('|');
+}
+
+/** Builds one grid cell (a plain or queueable card) and tags it with its key and look-signature for reconciliation. */
+function buildCell(item: Item): HTMLElement {
+  const key = itemKey(item);
+  const cell = (!canQueue(item) && !queue.has(key))
+    ? itemCard(item)
+    : selectableCard(item, {
+      key,
+      selected: queue.has(key),
+      canSelect: canQueue(item) && !queueRunning,
+      state: queueState.get(key)?.state,
+      message: queueState.get(key)?.message,
+      onToggle: () => toggleQueued(item),
+      onInstall: () => void runItems([item]),
+      busy: queueRunning,
+    });
+  cell.dataset.key = key;
+  cell.dataset.sig = cardSig(item);
+  return cell;
 }
 
 function emptyForView(): HTMLElement {
@@ -531,6 +624,7 @@ function emptyForView(): HTMLElement {
 
 function lookup(kind: string, id: string): Item | null {
   const k = kind as Kind;
+  if (isDefaultTheme({ kind: k, id })) return defaultThemeItem(); // the built-in theme has no hub row
   const hubItem = (lists[k] || []).find((item) => item.id === id);
   if (hubItem) {
     const [annotated] = annotate([hubItem], installed, lists.maps || []);
@@ -559,8 +653,13 @@ function detailOptions(): DetailOptions {
   };
 }
 
-async function showPanel(route: ParsedRoute, token: number): Promise<void> {
+/**
+ * Open (or replace) the detail panel over the list, without touching the grid. The grid stays exactly as it
+ * is — the panel is a side slot on the same page. Data loads run as async background tasks.
+ */
+async function showPanel(route: ParsedRoute): Promise<void> {
   if (!page) return;
+  const mine = ++panelGen;
   const kind = route.params.kind || '';
   const id = route.params.id || '';
   detail = loadingDetail();
@@ -571,11 +670,18 @@ async function showPanel(route: ParsedRoute, token: number): Promise<void> {
     return;
   }
   await Promise.all([fetchKind(kind as Kind, false), fetchInstalled(false), fetchKind('mods', false), fetchKind('skins', false), fetchKind('maps', false)]);
-  if (token !== generation || !page) return;
+  if (mine !== panelGen || !page) return;
   const item = lookup(kind, id);
   detail.dispose();
   detail = item ? buildDetail(item, detailOptions()) : notFoundDetail(kind, id);
   page.setSidePanel(detail.element);
+}
+
+/** Close the detail panel and drop its state. Leaves the grid untouched. */
+function hidePanel(): void {
+  panelGen += 1;
+  if (detail) { detail.dispose(); detail = null; }
+  page?.setSidePanel(null);
 }
 
 let unsubscribe: (() => void) | null = null;
@@ -595,6 +701,8 @@ export const libraryPage: PageModule = {
     const token = generation;
     setItemBase('#/library');
     uploads = null;
+    lastGridSig = '';
+    gridEl = null;
     painted.clear();
     state = readState(route, lastList);
     // #/library?view=uploads&upload=1 (or upload=<repo url>) opens the Upload form: used by tools/snap.sh to photograph it.
@@ -650,12 +758,36 @@ export const libraryPage: PageModule = {
     render();
     const load = loadAll(false);
     // An item panel counts as part of the page: it's ready once both the list and the panel have loaded.
-    const panel = route.isPanel ? showPanel(route, token) : Promise.resolve();
+    const panel = route.isPanel ? showPanel(route) : Promise.resolve();
     await Promise.race([Promise.all([load, panel]), new Promise((resolve) => window.setTimeout(resolve, 15000))]);
     if (token !== generation) return;
     render();
     perfRouteData();
     await imagesSettled(el, 8000);
+  },
+
+  /**
+   * A navigation within the Library (opening or closing an item's detail panel, or returning to the list).
+   * Handled in place so the grid is never torn down and rebuilt: we only open/close the side panel and, for a
+   * genuine list change, redraw. Returns false when not actually mounted, so the router does a full mount.
+   */
+  async updateRoute(route: ParsedRoute): Promise<boolean> {
+    if (!page) return false;
+    setItemBase('#/library');
+    if (route.isPanel) {
+      // Keep the current list/grid as-is; just show the detail over it. lastList already matches the grid.
+      await showPanel(route);
+      return true;
+    }
+    // A plain list route (closing the panel, or a sidebar "Library" click). Close any panel, then redraw only
+    // if the list state actually changed — closing a panel returns to the same list, so the grid stays put.
+    hidePanel();
+    const next = readState(route, lastList);
+    const changed = baseRoute(next) !== baseRoute(state);
+    state = next;
+    lastList = { ...state };
+    if (changed) { setSearchText(state.q); render(); void loadAll(false); }
+    return true;
   },
 
   unmount(): void {
@@ -667,6 +799,8 @@ export const libraryPage: PageModule = {
     if (detail) detail.dispose();
     detail = null;
     uploads = null;
+    lastGridSig = '';
+    gridEl = null;
     setItemBase('#/library');
     painted.clear();
     document.removeEventListener('keydown', onQueueKey);

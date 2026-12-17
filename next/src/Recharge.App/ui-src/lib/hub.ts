@@ -238,6 +238,7 @@ export function normalizeInstalled(raw: unknown): InstalledData {
     backgrounds: arr(r.backgrounds).map(content),
     playlists: arr(r.playlists).map(content),
     games: arr(r.games).map((g) => ({ id: str(g.id), name: str(g.name), type: str(g.type), version: str(g.version) })),
+    themes: arr(r.themes).map(content),
   };
 }
 

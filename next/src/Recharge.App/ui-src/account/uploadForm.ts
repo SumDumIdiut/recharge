@@ -15,7 +15,15 @@ import {
   parseRelease, releaseLine, REPO_HINT, suggestedName, UPLOAD_KINDS, validateUpload, type FileSource, type ReleaseInfo, type UploadForm, type UploadKind,
 } from '../lib/upload.js';
 
-export interface UploadPreset { repo?: string }
+export interface UploadPreset {
+  repo?: string;
+  /** Prefill for updating an existing upload: the hub replaces it with a new revision when the kind and name match. */
+  kind?: UploadKind;
+  name?: string;
+  description?: string;
+  /** Frame the form as an update: the kind and name are fixed and the action reads "Update". */
+  updating?: boolean;
+}
 
 async function pick(title: string, name: string, extensions: string[], multiple: boolean): Promise<string[]> {
   const reply = await call<{ paths?: string[] }>('files.pick', { title, filters: [{ name, extensions }], multiple });
@@ -25,9 +33,11 @@ async function pick(title: string, name: string, extensions: string[], multiple:
 /** Opens the form. onDone runs after a successful upload so the caller can reload its list. */
 export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): void {
   const state: UploadForm = {
-    kind: 'mod', repo: '', name: '', author: currentUser()?.username || '', version: '', description: '',
+    kind: preset.kind || 'mod', repo: preset.repo || '', name: preset.name || '', author: currentUser()?.username || '',
+    version: '', description: preset.description || '',
     source: 'zip', zipPath: '', gallery: [], release: null, credits: '',
   };
+  const verb = preset.updating ? 'Update' : 'Upload';
   let busy = false;
   let sourceChosen = false;   // the person picked a source themselves; do not flip it when a release arrives
   let fetchId = 0;
@@ -52,14 +62,14 @@ export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): v
   // screenshots
   const shotsBox = h('div', { className: 'form-field' });
   // text fields
-  const nameInput = textInput('', 'Name', NAME_MAX);
+  const nameInput = textInput(state.name, 'Name', NAME_MAX);
   // The author is always the signed-in account; it can't be changed.
   const authorInput = textInput(state.author, 'Author', 60);
   authorInput.readOnly = true;
   authorInput.classList.add('is-locked');
   authorInput.title = 'Uploads are published under your account';
   const versionInput = textInput('', 'Version, like 1.0.0', 30);
-  const descInput = textArea('', 'What does it do?', 4);
+  const descInput = textArea(state.description, 'What does it do?', 4);
   const descField = field('Description', descInput);
   descField.appendChild(counter(descInput, DESCRIPTION_MAX));
   const metaRow = h('div', { className: 'upload-row' }, field('Name', nameInput), field('Version', versionInput));
@@ -224,11 +234,11 @@ export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): v
   }
 
   const overlay = modal({
-    title: 'Upload',
+    title: preset.updating ? 'Update upload' : 'Upload',
     body,
     actions: [
       { label: 'Cancel', kind: 'ghost', onClick: () => (busy ? false : undefined) },
-      { label: 'Upload', kind: 'primary', onClick: () => { void submit(); return false; } },
+      { label: verb, kind: 'primary', onClick: () => { void submit(); return false; } },
     ],
   });
   const uploadButton = overlay.querySelector<HTMLButtonElement>('.modal-actions .btn-primary');
@@ -241,7 +251,7 @@ export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): v
     if (problem) { errors.show(problem); return; }
     errors.show(null);
     busy = true;
-    if (uploadButton) { uploadButton.disabled = true; uploadButton.querySelector('span')!.textContent = 'Uploading…'; }
+    if (uploadButton) { uploadButton.disabled = true; uploadButton.querySelector('span')!.textContent = verb === 'Update' ? 'Updating…' : 'Uploading…'; }
     try {
       const mod = state.kind === 'mod';
       const reply = await call<{ id?: string; status?: string }>('hub.submit', {
@@ -255,11 +265,21 @@ export function openUploadForm(onDone: () => void, preset: UploadPreset = {}): v
       onDone();
     } catch (error) {
       busy = false;
-      if (uploadButton) { uploadButton.disabled = false; uploadButton.querySelector('span')!.textContent = 'Upload'; }
+      if (uploadButton) { uploadButton.disabled = false; uploadButton.querySelector('span')!.textContent = verb; }
       errors.show(describeError(error));
     }
   }
 
   paint();
   if (preset.repo) { repoInput.value = preset.repo; void lookup(); }
+  if (preset.updating) {
+    // An update keeps the same kind and name so the hub replaces the existing entry with a new revision.
+    kindField.replaceChildren(
+      h('span', { className: 'form-label', text: 'Updating' }),
+      h('div', { className: 'upload-updating-note dim', text: (UPLOAD_KINDS.find((k) => k.value === state.kind)?.label || state.kind) + ' · ' + state.name }),
+    );
+    nameInput.readOnly = true;
+    nameInput.classList.add('is-locked');
+    nameInput.title = 'Updating an existing upload keeps its name';
+  }
 }

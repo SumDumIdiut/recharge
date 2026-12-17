@@ -13,6 +13,8 @@ let audio: HTMLAudioElement | null = null;
 let toggle: HTMLButtonElement | null = null;
 let styleNode: HTMLStyleElement | null = null;
 let armed = false;   // a one-shot "first gesture" play listener is attached
+let blobUrl: string | null = null;
+let blobLoading: Promise<void> | null = null;
 
 function isChristmas(): boolean {
   return document.documentElement.getAttribute('data-theme') === 'christmas';
@@ -26,25 +28,68 @@ function setMuted(value: boolean): void {
   try { localStorage.setItem(MUTE_KEY, value ? '1' : '0'); } catch { /* the choice just isn't remembered */ }
 }
 
+/** Two beamed notes with sound waves (playing), or the same notes struck through and dimmed (muted). */
+function musicIcon(muted: boolean): string {
+  const waves = muted
+    ? ''
+    : '<path class="em-waves" d="M18.5 6.2c1.2 1 1.9 2.4 1.9 3.9s-.7 2.9-1.9 3.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
+  const slash = muted
+    ? '<line x1="4" y1="3.4" x2="20" y2="19.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>'
+    : '';
+  return `<svg class="em-icon" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+    <path d="M9 16.5V6.2l7-1.6v8.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="6.6" cy="16.6" r="2.4" fill="currentColor"/>
+    <circle cx="13.6" cy="13.9" r="2.4" fill="currentColor"/>
+    ${waves}${slash}
+  </svg>`;
+}
+
 function ensureStyle(): void {
   if (styleNode && styleNode.isConnected) return;
   styleNode = document.createElement('style');
   styleNode.id = 'event-music-style';
   styleNode.textContent = `
-#event-music-toggle { position: fixed; right: 14px; bottom: 14px; z-index: 55; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; border: 1px solid var(--line-hi); border-radius: 50%; background: var(--panel); color: var(--text); cursor: pointer; box-shadow: var(--shadow-1, 0 4px 14px rgba(0,0,0,.35)); opacity: .85; }
-#event-music-toggle:hover, #event-music-toggle:focus-visible { opacity: 1; border-color: var(--green); }
-@media (max-width: 860px) { #event-music-toggle { right: 10px; bottom: 10px; } }
+#event-music-toggle { position: fixed; right: 16px; bottom: 16px; z-index: 56; width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--line-hi); border-radius: 50%; background: var(--panel); color: var(--green); cursor: pointer; box-shadow: var(--shadow-1, 0 4px 14px rgba(0,0,0,.35)); transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease, color .12s ease; }
+#event-music-toggle .em-icon { display: block; }
+#event-music-toggle:hover, #event-music-toggle:focus-visible { outline: none; border-color: var(--green); transform: translateY(-1px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--green) 45%, transparent), 0 6px 18px rgba(0,0,0,.4); }
+/* Playing: a soft festive glow and the waves gently pulse. */
+#event-music-toggle.is-on { box-shadow: 0 0 0 1px color-mix(in srgb, var(--green) 35%, transparent), 0 4px 16px -2px color-mix(in srgb, var(--green) 55%, transparent); }
+#event-music-toggle.is-on .em-waves { transform-origin: 16px 10px; animation: em-wave 1.8s ease-in-out infinite; }
+@keyframes em-wave { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+/* Muted: calm, dimmed, no accent. */
+#event-music-toggle.is-muted { color: var(--text-dim); border-color: var(--line); }
+@media (prefers-reduced-motion: reduce) { #event-music-toggle .em-waves { animation: none; } }
+/* On the home page the "Support Me!" pill shares the corner with the music button: it sits just to its LEFT,
+   both snapped to the bottom (the music button is 42px wide + its 16px margin, so shift the pill clear of it). */
+body.has-event-music .home-support { right: 74px; }
+@media (max-width: 860px) { #event-music-toggle { right: 10px; bottom: 10px; } body.has-event-music .home-support { right: 60px; bottom: 10px; } }
 `;
   document.head.appendChild(styleNode);
 }
 
 function ensureAudio(): HTMLAudioElement {
   if (audio) return audio;
-  audio = new Audio(SRC);
+  audio = new Audio();
   audio.loop = true;
   audio.volume = VOLUME;
   audio.preload = 'auto';
   return audio;
+}
+
+/**
+ * WebKit/GStreamer can't decode audio served from the custom recharge:// scheme (same limitation that
+ * breaks forum videos), so fetch the bundled track once and hand the element a blob: URL it can play.
+ */
+async function ensureSrc(a: HTMLAudioElement): Promise<void> {
+  if (!blobUrl && !blobLoading) {
+    blobLoading = (async () => {
+      const res = await fetch(SRC);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      blobUrl = URL.createObjectURL(await res.blob());
+    })().catch((e) => { console.error('event music load failed', e); blobLoading = null; });
+  }
+  await blobLoading;
+  if (blobUrl && a.src !== blobUrl) a.src = blobUrl;
 }
 
 function armFirstGesture(): void {
@@ -60,10 +105,15 @@ function armFirstGesture(): void {
   document.addEventListener('keydown', go, true);
 }
 
-function tryPlay(): void {
+async function tryPlay(): Promise<void> {
   const a = ensureAudio();
-  const p = a.play() as Promise<void> | undefined;
-  if (p && typeof p.catch === 'function') p.catch(() => armFirstGesture());   // autoplay blocked: wait for a click/keypress
+  try {
+    await ensureSrc(a);
+    const p = a.play() as Promise<void> | undefined;
+    if (p && typeof p.then === 'function') await p;
+  } catch {
+    armFirstGesture();   // autoplay blocked (or load not ready): wait for a click/keypress
+  }
 }
 
 function stop(): void {
@@ -73,7 +123,9 @@ function stop(): void {
 function renderToggle(): void {
   if (!toggle) return;
   const m = isMuted();
-  toggle.textContent = m ? '🔇' : '🎵';
+  toggle.innerHTML = musicIcon(m);
+  toggle.classList.toggle('is-muted', m);
+  toggle.classList.toggle('is-on', !m);
   toggle.title = m ? 'Play Christmas music' : 'Mute Christmas music';
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-pressed', m ? 'false' : 'true');
@@ -92,12 +144,14 @@ function showToggle(): void {
     renderToggle();
   });
   document.body.appendChild(toggle);
+  document.body.classList.add('has-event-music');
   renderToggle();
 }
 
 function hideToggle(): void {
   toggle?.remove();
   toggle = null;
+  document.body.classList.remove('has-event-music');
 }
 
 /** Start/stop the music and the toggle to match the current theme. Safe to call repeatedly. */

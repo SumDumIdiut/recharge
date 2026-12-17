@@ -44,7 +44,7 @@ function slider(min: number, max: number, value: number, unit: string, onInput: 
 /** The Background panel (choose, look, rotation, playback, per-page dimming) and the Your playlists panel. */
 export function backgroundSection(): { nodes: HTMLElement[]; dispose: () => void } {
   ensureBackgroundStyles();
-  let config: BgConfig = { ...DEFAULTS, pageDim: {} };
+  let config: BgConfig = { ...DEFAULTS, pageDim: {}, enabled: [] };
   let list: BackgroundList = { backgrounds: [], playlists: [] };
   let alive = true;
   let saveTimer = 0;
@@ -53,7 +53,7 @@ export function backgroundSection(): { nodes: HTMLElement[]; dispose: () => void
   const gridHost = h('div', { className: 'bg-grid' });
   const settingsHost = h('div', { className: 'bg-settings' });
   const listHost = h('div', { className: 'bg-list' });
-  const mainPanel = panel({ title: 'Background', icon: 'backgrounds' }, h('p', { className: 'setting-hint', text: 'A picture, a video or a playlist behind the whole app.' }), gridHost, note, settingsHost);
+  const mainPanel = panel({ title: 'Background', icon: 'backgrounds' }, h('p', { className: 'setting-hint', text: 'Pictures, videos and playlists behind the whole app. Turn on more than one and they rotate.' }), gridHost, note, settingsHost);
   mainPanel.classList.add('bg-panel');
   const listPanel = panel({ title: 'Your playlists', icon: 'folder' }, listHost);
   listPanel.classList.add('bg-panel');
@@ -101,21 +101,31 @@ export function backgroundSection(): { nodes: HTMLElement[]; dispose: () => void
   function paintTiles(): void {
     for (const t of tiles) t.node.setAttribute('aria-pressed', t.pressed() ? 'true' : 'false');
   }
+  function isOn(kind: 'backgrounds' | 'playlists', folder: string): boolean {
+    return config.enabled.some((r) => r.kind === kind && r.folder === folder);
+  }
+  /** Turn a background or playlist on or off; several on at once rotate together. */
+  function toggleRef(kind: 'backgrounds' | 'playlists', folder: string): void {
+    const enabled = isOn(kind, folder)
+      ? config.enabled.filter((r) => !(r.kind === kind && r.folder === folder))
+      : [...config.enabled, { kind, folder }];
+    change({ enabled });
+  }
   function paintGrid(): void {
     tiles.length = 0;
     gridHost.replaceChildren();
     const none = h('div', { className: 'bg-thumb is-none' }, icon('x', 28));
-    gridHost.appendChild(tile('None', none, () => config.source === 'none', () => change({ source: 'none' })));
+    gridHost.appendChild(tile('None', none, () => config.enabled.length === 0, () => change({ enabled: [] })));
     for (const b of list.backgrounds) {
       gridHost.appendChild(tile(b.name, mediaThumb('backgrounds', b.folder, b.media),
-        () => config.source === 'background' && config.background === b.folder,
-        () => change({ source: 'background', background: b.folder })));
+        () => isOn('backgrounds', b.folder),
+        () => toggleRef('backgrounds', b.folder)));
     }
     for (const p of list.playlists) {
       const thumb = mediaThumb('playlists', p.folder, p.items[0] || null);
       gridHost.appendChild(tile(p.name, thumb,
-        () => config.source === 'playlist' && config.playlist === p.folder,
-        () => change({ source: 'playlist', playlist: p.folder }),
+        () => isOn('playlists', p.folder),
+        () => toggleRef('playlists', p.folder),
         p.items.length + (p.items.length === 1 ? ' item' : ' items')));
     }
     paintTiles();
@@ -133,7 +143,7 @@ export function backgroundSection(): { nodes: HTMLElement[]; dispose: () => void
           if (!picked.path) return;
           const made = await importBackground(picked.path);
           list = await listBackgrounds();
-          config = { ...config, source: 'background', background: made.folder };
+          config = { ...config, enabled: [...config.enabled, { kind: 'backgrounds', folder: made.folder }] };
           paintAll();
           void show();
           persist();
@@ -203,9 +213,10 @@ export function backgroundSection(): { nodes: HTMLElement[]; dispose: () => void
         if (!alive) return;
         list = await listBackgrounds();
         if (!alive) return;
-        // A deleted playlist must not stay selected in the saved settings (or keep a dead layer alive).
-        if (config.source === 'playlist' && config.playlist && !list.playlists.some((p) => p.folder === config.playlist)) {
-          config = { ...config, source: 'none', playlist: null };
+        // A deleted playlist must not stay enabled in the saved settings (or keep a dead layer alive).
+        const pruned = config.enabled.filter((r) => r.kind !== 'playlists' || list.playlists.some((p) => p.folder === r.folder));
+        if (pruned.length !== config.enabled.length) {
+          config = { ...config, enabled: pruned };
           persist();
         }
         paintAll();
@@ -213,13 +224,15 @@ export function backgroundSection(): { nodes: HTMLElement[]; dispose: () => void
       },
       use: async (folder) => {
         if (!alive) return;
-        config = { ...config, source: 'playlist', playlist: folder };
+        if (!config.enabled.some((r) => r.kind === 'playlists' && r.folder === folder)) {
+          config = { ...config, enabled: [...config.enabled, { kind: 'playlists', folder }] };
+        }
         const problem = await show();
         if (!alive) return;
         persist();
         paintTiles();
         if (problem) toast(problem, 'error');
-        else toast('Playlist is now your background', 'success');
+        else toast('Playlist is on', 'success');
       },
     }));
   }

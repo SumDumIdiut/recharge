@@ -174,6 +174,19 @@ namespace Recharge.App.Settings
                         if (!BgRules.IsHexColor(tint)) throw new ArgumentException("bgTint must be a colour like #1a2b3c");
                         s.BgTint = tint.ToLowerInvariant();
                         break;
+                    case "bgEnabled":
+                        if (v.ValueKind != JsonValueKind.Array) throw new ArgumentException("bgEnabled must be an array");
+                        var refs = new List<string>();
+                        var seenRefs = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (JsonElement e in v.EnumerateArray())
+                        {
+                            if (e.ValueKind != JsonValueKind.String) throw new ArgumentException("bgEnabled entries must be strings");
+                            string entry = e.GetString() ?? "";
+                            if (!BgRules.IsEnabledRef(entry)) throw new ArgumentException("not a background reference: " + entry);
+                            if (seenRefs.Add(entry)) refs.Add(entry);
+                        }
+                        s.BgEnabled = refs;
+                        break;
                     case "bgPageDim":
                         if (v.ValueKind != JsonValueKind.Object) throw new ArgumentException("bgPageDim must be an object");
                         var dims = new Dictionary<string, int>();

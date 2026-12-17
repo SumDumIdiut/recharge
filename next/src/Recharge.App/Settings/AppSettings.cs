@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Recharge.App.Scheme;
 
 namespace Recharge.App.Settings
 {
@@ -24,6 +25,12 @@ namespace Recharge.App.Settings
         public string? BackgroundSource { get; set; }
         /// <summary>Folder name of the playlist that rotates behind the app.</summary>
         public string? BackgroundPlaylist { get; set; }
+        /// <summary>
+        /// Every background and playlist turned on, as "backgrounds:folder" / "playlists:folder" strings. When more than one is on they
+        /// rotate together behind the app. <see cref="BackgroundSource"/>, <see cref="Background"/> and <see cref="BackgroundPlaylist"/>
+        /// mirror the first entry for older clients.
+        /// </summary>
+        public System.Collections.Generic.List<string> BgEnabled { get; set; } = new System.Collections.Generic.List<string>();
         /// <summary>"cover", "contain" or "center" (centred at its own size).</summary>
         public string BgFit { get; set; } = "cover";
         /// <summary>"center", "top", "bottom", "left" or "right".</summary>
@@ -68,6 +75,17 @@ namespace Recharge.App.Settings
             if (v.Length != 7 || v[0] != '#') return false;
             for (int i = 1; i < 7; i++) if (!Uri.IsHexDigit(v[i])) return false;
             return true;
+        }
+
+        /// <summary>A "kind:folder" reference for <see cref="AppSettings.BgEnabled"/> (kind is backgrounds or playlists; folder is a plain name).</summary>
+        public static bool IsEnabledRef(string v)
+        {
+            if (v == null) return false;
+            int i = v.IndexOf(':');
+            if (i <= 0 || i >= v.Length - 1) return false;
+            string kind = v.Substring(0, i);
+            if (kind != "backgrounds" && kind != "playlists") return false;
+            return MapPathResolver.IsPlainName(v.Substring(i + 1));
         }
     }
 
@@ -137,6 +155,18 @@ namespace Recharge.App.Settings
             if (string.IsNullOrWhiteSpace(s.BackgroundPlaylist)) s.BackgroundPlaylist = null;
             if (s.BackgroundSource != "none" && s.BackgroundSource != "background" && s.BackgroundSource != "playlist")
                 s.BackgroundSource = s.Background != null ? "background" : "none";
+            var refs = new System.Collections.Generic.List<string>();
+            var seenRefs = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            if (s.BgEnabled != null)
+                foreach (string r in s.BgEnabled)
+                    if (r != null && BgRules.IsEnabledRef(r) && seenRefs.Add(r)) refs.Add(r);
+            // Older files predate BgEnabled: seed it from the single background/playlist choice so nothing is lost.
+            if (refs.Count == 0)
+            {
+                if (s.BackgroundSource == "background" && s.Background != null) refs.Add("backgrounds:" + s.Background);
+                else if (s.BackgroundSource == "playlist" && s.BackgroundPlaylist != null) refs.Add("playlists:" + s.BackgroundPlaylist);
+            }
+            s.BgEnabled = refs;
             if (Array.IndexOf(BgRules.Fits, s.BgFit) < 0) s.BgFit = "cover";
             if (Array.IndexOf(BgRules.Positions, s.BgPosition) < 0) s.BgPosition = "center";
             s.BgDim = Math.Clamp(s.BgDim, 0, BgRules.MaxDim);

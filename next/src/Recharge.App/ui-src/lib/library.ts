@@ -3,8 +3,8 @@ import { slug } from '../util.js';
 import { compareParsed, isNewer, parseVersion } from './version.js';
 import { githubRepoUrl } from './sourceUrl.js';
 
-export type Kind = 'maps' | 'mods' | 'skins' | 'backgrounds' | 'playlists' | 'games';
-export const KINDS: Kind[] = ['maps', 'mods', 'skins', 'backgrounds', 'playlists', 'games'];
+export type Kind = 'maps' | 'mods' | 'skins' | 'backgrounds' | 'playlists' | 'games' | 'themes';
+export const KINDS: Kind[] = ['maps', 'mods', 'skins', 'backgrounds', 'playlists', 'games', 'themes'];
 export const KIND_LABEL: Record<Kind, string> = {
   maps: 'Map',
   mods: 'Mod',
@@ -12,6 +12,7 @@ export const KIND_LABEL: Record<Kind, string> = {
   backgrounds: 'Background',
   playlists: 'Playlist',
   games: 'Game',
+  themes: 'Theme',
 };
 export type Status = 'installed' | 'update' | null;
 export type Sort = 'new' | 'updated' | 'name' | 'popular';
@@ -54,6 +55,8 @@ export interface Item {
   installed: InstalledRef | null;
   size: number | null;
   type: string;
+  /** Theme packs only: which event this pack belongs to; null for non-theme items. */
+  event: string | null;
 }
 
 export interface InstalledMod { id: string; displayName: string; version: string; enabled: boolean; folder: string; hubId: string | null; revision: number | null }
@@ -71,6 +74,7 @@ export interface InstalledData {
   backgrounds: InstalledContent[];
   playlists: InstalledContent[];
   games: InstalledGame[];
+  themes: InstalledContent[];
 }
 
 export type Lists = Record<Kind, Item[] | null>;
@@ -113,6 +117,7 @@ export function rowToItem(kind: Kind, row: unknown): Item | null {
   const gallery = Array.isArray(r.gallery) ? r.gallery.filter((file) => typeof file === 'string') as string[] : [];
   const revision = typeof r.revision === 'number' && Number.isFinite(r.revision) ? r.revision : null;
   const author = str(r.author) || str(r.uploader);
+  const event = typeof r.event === 'string' && r.event.trim() ? r.event.trim() : null;
   return {
     key: kind + ':' + id,
     kind,
@@ -135,6 +140,7 @@ export function rowToItem(kind: Kind, row: unknown): Item | null {
     installed: null,
     size: typeof r.size === 'number' ? r.size : null,
     type: str(r.type),
+    event,
   };
 }
 
@@ -220,7 +226,7 @@ export function findInstalled(item: Item, installed: InstalledData | null, hubMa
       || installed.skins.find((skin) => !skin.hubId && skinMatches(skin.folder, item.name));
     return found ? installedRef(found.folder, null, found.revision, null, found.hubId === item.id) : null;
   }
-  if (item.kind === 'backgrounds' || item.kind === 'playlists') {
+  if (item.kind === 'backgrounds' || item.kind === 'playlists' || item.kind === 'themes') {
     const found = installed[item.kind].find((entry) => entry.hubId === item.id);
     return found ? installedRef(found.folder, null, found.revision, null, true) : null;
   }
@@ -257,7 +263,7 @@ export function statusOf(item: Item, ref: InstalledRef | null): Status {
     // Games carry no revision; the hub build's version string (a date) changing means a newer build to re-download.
     return item.version && ref.version && item.version !== ref.version ? 'update' : 'installed';
   }
-  // Skins, backgrounds, playlists: by revision, like maps; an unrecorded revision counts as 1.
+  // Skins, backgrounds, playlists, themes: by revision, like maps; an unrecorded revision counts as 1.
   const have = ref.revision === null ? 1 : ref.revision;
   const hub = item.revision === null ? 1 : item.revision;
   return hub > have ? 'update' : 'installed';
@@ -278,6 +284,8 @@ export interface ItemActions {
 
 /** What the detail panel offers for an item. Games are downloaded, played in their own window and removed; everything else installs into IGTAP. */
 export function actionsOf(item: Item, gameFound: boolean): ItemActions {
+  // The built-in "Default Recharge" theme is the classic look: nothing to install or remove, it is turned on with its toggle.
+  if (isDefaultTheme(item)) return { main: 'Installed', canInstall: false, canRemove: false, canPlay: false, reason: '' };
   const main = item.status === 'update' ? 'Update' : item.status === 'installed' ? 'Installed' : 'Install';
   const inGame = item.kind === 'maps' || item.kind === 'mods' || item.kind === 'skins';
   if (item.kind === 'games') {
@@ -293,6 +301,7 @@ export function actionsOf(item: Item, gameFound: boolean): ItemActions {
   }
   const installable = !item.local;
   if (!installable) return { main, canInstall: false, canRemove: false, canPlay: false, reason: 'Not on the hub' };
+  // Themes are a client-only visual pack (like backgrounds): installable without IGTAP being found.
   if (inGame && !gameFound) return { main, canInstall: false, canRemove: false, canPlay: false, reason: 'IGTAP was not found. Set its location in Settings.' };
   return {
     main,
@@ -334,6 +343,7 @@ function localItem(kind: Kind, id: string, name: string, version: string, ref: I
     installed: ref,
     size: null,
     type: '',
+    event: null,
   };
 }
 
@@ -346,6 +356,42 @@ export const EMBEDDED_MODS: readonly string[] = ['recharge.maps', 'recharge.mult
 
 export function isEmbeddedMod(item: Pick<Item, 'kind' | 'modId' | 'id'>): boolean {
   return item.kind === 'mods' && EMBEDDED_MODS.includes((item.modId || item.id).toLowerCase());
+}
+
+/** The id of the built-in "Default Recharge" theme (the classic look). It is not a hub pack. */
+export const DEFAULT_THEME_ID = 'recharge-classic';
+
+/** Whether an item is the built-in Default Recharge theme (always present in the Themes tab, never installed or removed). */
+export function isDefaultTheme(item: Pick<Item, 'kind' | 'id'>): boolean {
+  return item.kind === 'themes' && item.id === DEFAULT_THEME_ID;
+}
+
+/** The built-in Default Recharge theme item, shown first in the Themes tab with its own on/off toggle (the classic look). */
+export function defaultThemeItem(): Item {
+  return {
+    key: 'themes:' + DEFAULT_THEME_ID,
+    kind: 'themes',
+    id: DEFAULT_THEME_ID,
+    name: 'Recharge',
+    author: 'Recharge',
+    color: null,
+    credits: null,
+    version: '',
+    description: 'The classic Recharge look.',
+    gallery: [],
+    createdAt: '',
+    updatedAt: '',
+    revision: null,
+    modId: null,
+    mapUid: null,
+    sourceUrl: null,
+    local: false,
+    status: null, // not "installed from the hub": its toggle shows whether it's the active theme
+    installed: installedRef(DEFAULT_THEME_ID, null, null, null, false),
+    size: null,
+    type: '',
+    event: null,
+  };
 }
 
 export function installedItems(installed: InstalledData | null, lists: Lists): Item[] {
@@ -375,7 +421,7 @@ export function installedItems(installed: InstalledData | null, lists: Lists): I
     if (row) out.push({ ...row, installed: ref, status: statusOf(row, ref) });
     else out.push(localItem('skins', skin.folder, skin.name || skin.folder, '', ref));
   }
-  for (const kind of ['backgrounds', 'playlists'] as const) {
+  for (const kind of ['backgrounds', 'playlists', 'themes'] as const) {
     for (const entry of installed[kind]) {
       const row = entry.hubId ? hub(kind).find((item) => item.id === entry.hubId) : undefined;
       const ref = installedRef(entry.folder, null, entry.revision, null, !!row);

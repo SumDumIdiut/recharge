@@ -8,6 +8,7 @@ import { notebookPage } from './pages/notebook.js';
 import { settingsPage } from './pages/settings.js';
 import './settings/boot.js';
 import { ampPage } from './pages/amp.js';
+import { uploadsPage } from './pages/uploads.js';
 import { notFoundPage } from './pages/notFound.js';
 import { initPerf } from './perf.js';
 import { initUnread } from './social/unread.js';
@@ -22,6 +23,7 @@ const routes: PageRegistry = {
   notebook: notebookPage,
   settings: settingsPage,
   amp: ampPage,
+  uploads: uploadsPage,
 };
 
 const outlet = document.getElementById('page') as HTMLElement;

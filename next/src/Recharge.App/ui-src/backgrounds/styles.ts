@@ -26,7 +26,7 @@ const CSS = `
 .pl-item .bg-thumb { width: 96px; flex: none; }
 .pl-item .pl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-item .pl-kind { color: var(--text-dim); }
-.pl-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
+.pl-head { display: flex; align-items: center; gap: 14px 12px; flex-wrap: wrap; padding: 6px 0; }
 .pl-head .settings-input { min-width: 220px; }
 .pl-picker { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 0; align-items: center; }
 `;

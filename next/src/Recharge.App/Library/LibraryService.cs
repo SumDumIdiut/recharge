@@ -56,7 +56,7 @@ namespace Recharge.App.Library
             return !string.IsNullOrEmpty(forced) ? forced : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "recharge-next");
         }
 
-        public static readonly string[] Kinds = { "maps", "mods", "skins", "backgrounds", "playlists" };
+        public static readonly string[] Kinds = { "maps", "mods", "skins", "backgrounds", "playlists", "themes" };
 
         private string ModsDir => Path.Combine(_game ?? throw new InvalidOperationException("IGTAP wasn't found"), "Recharge", "Mods");
         private string Root(string kind) => kind switch
@@ -65,6 +65,7 @@ namespace Recharge.App.Library
             "maps" => Path.Combine(ModsDir, InstalledScanner.MapsModId, "maps"),
             "skins" => Path.Combine(ModsDir, InstalledScanner.SkinsModId, "data", "skins"),
             "backgrounds" => Path.Combine(_data, "backgrounds", "backgrounds"),
+            "themes" => Path.Combine(_data, "themes"),
             _ => Path.Combine(_data, "backgrounds", "playlists"),
         };
         private string Backups(string kind) => Path.Combine(_data, "backups", kind);
@@ -268,8 +269,8 @@ namespace Recharge.App.Library
         public JsonObject Installed()
         {
             string[] roots = _game == null
-                ? new[] { Root("backgrounds"), Root("playlists") }
-                : new[] { ModsDir, Root("maps"), Root("skins"), Root("backgrounds"), Root("playlists") };
+                ? new[] { Root("backgrounds"), Root("playlists"), Root("themes") }
+                : new[] { ModsDir, Root("maps"), Root("skins"), Root("backgrounds"), Root("playlists"), Root("themes") };
             return InstalledCache.Get((_game ?? "") + "|" + _data, roots, ScanInstalled);
         }
 
@@ -281,6 +282,7 @@ namespace Recharge.App.Library
             result["game"] = _game == null ? JsonNull.Instance : new JsonString(_game);
             result["backgrounds"] = InstalledScanner.ScanContent(Root("backgrounds"));
             result["playlists"] = InstalledScanner.ScanContent(Root("playlists"));
+            result["themes"] = InstalledScanner.ScanContent(Root("themes"));
             return result;
         }
 
@@ -289,6 +291,7 @@ namespace Recharge.App.Library
             "mods" => ContentKind.Mod,
             "skins" => ContentKind.Skin,
             "backgrounds" => ContentKind.Background,
+            "themes" => ContentKind.Theme,
             _ => ContentKind.Playlist,
         };
 

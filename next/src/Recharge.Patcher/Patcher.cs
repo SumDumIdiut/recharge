@@ -211,7 +211,7 @@ namespace Recharge.Patcher
             }
 
             // Verify the game's shape before deploying any loader DLLs.
-            byte[] patched = BuildPatched(original, loaderSrc);
+            byte[] patched = BuildPatched(original, LoaderHasSaveHooks(loaderSrc));
             // Loader files first (the hook is harmless without them only if they exist), then the hook.
             var record = new Dictionary<string, string>();
             foreach (string src in files)
@@ -241,7 +241,7 @@ namespace Recharge.Patcher
             return status;
         }
 
-        private static byte[] BuildPatched(byte[] original, string loaderPath)
+        private static byte[] BuildPatched(byte[] original, bool saveHooks)
         {
             using var input = new MemoryStream(original);
             using ModuleDefinition module = ModuleDefinition.ReadModule(input, new ReaderParameters { ReadingMode = ReadingMode.Deferred });
@@ -292,8 +292,7 @@ namespace Recharge.Patcher
             });
             if (body.MaxStackSize < 2) body.MaxStackSize = 2;
 
-            if (LoaderHasSaveHooks(loaderPath)) PatchSaveHooks(module, bootstrap);
-            if (LoaderHasCourseHooks(loaderPath)) PatchCourseHooks(module, bootstrap);
+            if (saveHooks) PatchSaveHooks(module, bootstrap);
             using var output = new MemoryStream();
             module.Write(output);
             return output.ToArray();
