@@ -84,6 +84,19 @@ namespace Recharge.App.Updates
             return false;
         }
 
+        /// <summary>
+        /// True when the manifest is at least as new as what we have (the inverse of a downgrade): by build when both are
+        /// known, otherwise by version. Unknown on both sides counts as older, so a repair is never forced blindly. Used to
+        /// let a check offer a build it would otherwise call "up to date" when the files on disk don't actually match it.
+        /// </summary>
+        public static bool NotOlder(string manifestVersion, int manifestBuild, string currentVersion, int currentBuild)
+        {
+            if (currentBuild > 0 && manifestBuild > 0) return manifestBuild >= currentBuild;
+            if (RechargeVersion.TryParse(manifestVersion, out RechargeVersion? v) && RechargeVersion.TryParse(currentVersion, out RechargeVersion? c))
+                return v!.CompareTo(c) >= 0;
+            return false;
+        }
+
         /// <summary>Beta also takes stable releases: the channel with the higher build wins, a tie keeps the channel's own. A missing side loses.</summary>
         public static ManifestInfo? PickNewest(ManifestInfo? own, ManifestInfo? other)
         {

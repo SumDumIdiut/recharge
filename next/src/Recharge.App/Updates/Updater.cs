@@ -149,10 +149,25 @@ namespace Recharge.App.Updates
             var result = new CheckResult { Version = m.Version, Build = m.Build, FileCount = m.Files.Count };
             string haveVersion = !string.IsNullOrEmpty(state.InstalledVersion) ? state.InstalledVersion : _o.CurrentVersion;
             int haveBuild = _o.CurrentBuild > 0 ? _o.CurrentBuild : state.InstalledBuild;
-            if (!UpdateRules.IsNewer(m.Version, m.Build, haveVersion, haveBuild) || state.Bad.Contains(m.Build))
+            if (state.Bad.Contains(m.Build))
             {
                 result.State = CheckState.UpToDate;
                 return result;
+            }
+            // The recorded build normally decides this, but it can sit on top of stale files: a half-applied
+            // swap, a copied state.json, or a manual downgrade leaves InstalledBuild ahead of what is really on
+            // disk, which would otherwise strand a tester on an old build that keeps reporting "up to date".
+            // So when the newest manifest is at least our recorded build, confirm the files actually match it
+            // (cheap size check, short-circuits on the first mismatch) and offer it as a repair if they don't.
+            if (!UpdateRules.IsNewer(m.Version, m.Build, haveVersion, haveBuild))
+            {
+                bool stale = UpdateRules.NotOlder(m.Version, m.Build, haveVersion, haveBuild)
+                             && m.Files.Any(f => !InstalledSizeMatches(f));
+                if (!stale)
+                {
+                    result.State = CheckState.UpToDate;
+                    return result;
+                }
             }
             result.State = CheckState.Available;
             result.DownloadBytes = UpdateRules.DownloadBytes(m.Files, HasInstalled);
@@ -267,6 +282,20 @@ namespace Recharge.App.Updates
         {
             string? path = SafePath(AppDir, f.Path);
             return path != null && Matches(path, f);
+        }
+
+        /// <summary>Cheap presence/size check (no hashing) used to spot files that are missing or clearly stale on disk.</summary>
+        private bool InstalledSizeMatches(UpdateManifest.UpdateFile f)
+        {
+            string? path = SafePath(AppDir, f.Path);
+            if (path == null) return false;
+            try
+            {
+                var info = new FileInfo(path);
+                return info.Exists && (f.Size <= 0 || info.Length == f.Size);
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         // ---- download ----
