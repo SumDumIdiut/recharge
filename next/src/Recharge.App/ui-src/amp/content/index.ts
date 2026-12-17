@@ -8,6 +8,7 @@ import { moss } from './moss.js';
 import { movers } from './mover.js';
 import { nodes } from '../nodes/content.js';
 import { objects } from './objects.js';
+import { physicsBoxes } from './physicsBoxes.js';
 import { triggers } from './triggers.js';
 import { spikes } from './spikes.js';
 import { vines } from './vines.js';
@@ -15,7 +16,7 @@ import { contentLayerOf } from '../core/layers.js';
 import type { Brush, ContentType } from './types.js';
 
 /** Drawn in this order within a layer (later on top); the course draws last as an overlay. */
-export const CONTENT: ContentType[] = [blocks, spikes, vines, moss, arrows, objects, movers, deco, images, triggers, nodes, course];
+export const CONTENT: ContentType[] = [blocks, spikes, vines, moss, arrows, objects, movers, physicsBoxes, deco, images, triggers, nodes, course];
 /** The ones with cells and picker entries. `images` always shows (its upload button is how you add one), even with no images yet. */
 export const PAINTABLE: ContentType[] = CONTENT.filter((c) => c.brushes.length > 0 || c.id === 'images');
 

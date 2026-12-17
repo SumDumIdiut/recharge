@@ -57,6 +57,8 @@ export interface ContentType {
   cleanup?(map: AmpMap, edit: (layer: string, key: string, value: unknown) => void): void;
   /** The area a thing at editor cell (x, y) covers, in map units (y up), for the hover outline. Default: the cell. */
   outline?(x: number, y: number): { x0: number; y0: number; x1: number; y1: number };
+  /** Bounds of a stored value anchored at (x, y), in map units. Default: the cell. */
+  bounds?(x: number, y: number, value: unknown): { x0: number; y0: number; x1: number; y1: number };
   /** Which editor layer roles it can live in. */
   roles: Role[];
   /** One thing per cell in an editor layer: placing it replaces other exclusive things there. */

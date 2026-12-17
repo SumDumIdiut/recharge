@@ -294,6 +294,7 @@ namespace Recharge.Patcher
 
             if (LoaderHasSaveHooks(loaderPath)) PatchSaveHooks(module, bootstrap);
             if (LoaderHasCourseHooks(loaderPath)) PatchCourseHooks(module, bootstrap);
+            PatchZipMotion(module, bootstrap, loaderPath);
             using var output = new MemoryStream();
             module.Write(output);
             return output.ToArray();

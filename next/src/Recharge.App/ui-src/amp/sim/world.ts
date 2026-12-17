@@ -2,6 +2,7 @@
 import { solidAt } from '../content/blocks.js';
 import { COURSE, END_BOX, END_LIFT, gate, gatePoint } from '../content/course.js';
 import { MOVERS, cycleSeconds, isDrawn, moverBoxes, norm, offsetAlong, progressAt, tilesOf } from '../content/mover.js';
+import { boxMotion, PHYSICS_BOXES, physicsBoxAt } from '../content/physicsBoxes.js';
 import { eachLayer } from '../core/layers.js';
 import { VINE, parseVine, vineBoxes } from '../content/vines.js';
 import { SPIKES, parseSpike, spikeBox, spikeTurn } from '../content/spikes.js';
@@ -127,7 +128,7 @@ export function buildWorld(map: AmpMap): World {
       const m = norm(value), { start, end } = moverBoxes(key, value);
       const o = parseKey(key);
       platforms.push({
-        auto: m.auto, look: m,
+        auto: m.auto, boxStarts: m.boxStarts === true, look: m,
         cycle: Math.max(1, Math.round(cycleSeconds(m) * 60)),
         // one box per platform tile, all translated together along the mover's path
         boxAt(clock) {
@@ -148,8 +149,13 @@ export function buildWorld(map: AmpMap): World {
   }
   const b = mapBounds(map);
   const deathY = b ? (b.y0 - 12) * CELL : -100 * CELL;
+  const physicsBoxes = eachLayer(map, PHYSICS_BOXES).flatMap(({ data }) =>
+    [...data].map(([key, value]) => {
+      const { x, y } = parseKey(key);
+      return { ...physicsBoxAt(x, y, value), ...boxMotion(value) };
+    }));
   return {
-    hazards, end, deathY, platforms, zones: buildZones(map),
+    hazards, end, deathY, platforms, physicsBoxes, zones: buildZones(map),
     solidHits(x, y, w, h) {
       const x0 = Math.floor(x / CELL), x1 = Math.floor((x + w - 1e-6) / CELL), y0 = Math.floor(y / CELL), y1 = Math.floor((y + h - 1e-6) / CELL);
       for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (solidAt(map, cx, cy)) return true;

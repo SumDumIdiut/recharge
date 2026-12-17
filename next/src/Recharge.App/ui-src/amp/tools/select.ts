@@ -1,5 +1,6 @@
 import { COURSE, courseHit, courses, courseScreen, parseCourseKey } from '../content/course.js';
-import { highlightCells } from '../render.js';
+import { highlightCells, outlineArea } from '../render.js';
+import { contentOfLayer } from '../content/index.js';
 import { CELL, cellKey, parseKey, type Cell } from '../core/types.js';
 import { topAt } from './cells.js';
 import type { Tool, ToolApi } from './types.js';
@@ -236,7 +237,10 @@ export const select: Tool = {
       const c = cellOfEntry(api.map.get(COURSE, s.key));
       if (c) highlightCells(ctx, api.camera, [c], 'rgba(65,248,141,0.18)', 'rgba(65,248,141,0.9)');
     } else if (s) {
-      highlightCells(ctx, api.camera, [parseKey(s.key)], 'rgba(65,248,141,0.18)', 'rgba(65,248,141,0.9)');
+      const cell = parseKey(s.key);
+      const bounds = contentOfLayer(s.layer)?.bounds?.(cell.x, cell.y, api.map.get(s.layer, s.key));
+      if (bounds) outlineArea(ctx, api.camera, bounds, 'rgba(65,248,141,0.18)', 'rgba(65,248,141,0.9)');
+      else highlightCells(ctx, api.camera, [cell], 'rgba(65,248,141,0.18)', 'rgba(65,248,141,0.9)');
       // a grab dot on a teleport / respawn end so it reads as draggable
       const z = selectedZone(api);
       if (z && isMarkerZone(z)) {

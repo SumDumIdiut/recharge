@@ -16,6 +16,9 @@ namespace Recharge.Module.Maps;
 /// </summary>
 public sealed class RechargeMapsModule : IBuiltinModule, IRechargeMod
 {
+    public static System.Collections.IEnumerator WrapZipMotion(System.Collections.IEnumerator motion, PlatformMover mover) =>
+        MapZipBoxes.Wrap(motion, mover);
+
     public string Id => MapRules.ModuleId;
     public string Name => "Navigator";
     public string DisplayName => Name;

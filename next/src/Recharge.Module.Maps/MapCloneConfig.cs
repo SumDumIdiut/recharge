@@ -63,7 +63,7 @@ internal static class MapCloneConfig
         Debug.Log("[Navigator] checkpoint " + clone.name + " flag at (" + flag.x.ToString("0.#") + "," + flag.y.ToString("0.#") + "), trigger " + (trig["w"]?.Value<float>() ?? 100f) + "x" + (trig["h"]?.Value<float>() ?? 100f) + " centred (" + centre.x.ToString("0.#") + "," + centre.y.ToString("0.#") + ") from offset (" + (trig["dx"]?.Value<float>() ?? 0f) + "," + (trig["dy"]?.Value<float>() ?? 0f) + ")");
     }
 
-    public static void Apply(GameObject clone, JObject obj)
+    public static void Apply(MapWorld world, GameObject clone, JObject obj)
     {
         var t = clone.transform;
         if (obj["absolute"]?.Value<bool>() == true)
@@ -121,7 +121,7 @@ internal static class MapCloneConfig
                 }
             }
         }
-        if (obj["zip"] is JObject zip) ApplyZip(clone, zip);
+        if (obj["zip"] is JObject zip) ApplyZip(world, clone, zip);
         if (obj["upgrade"] is JObject upgrade) MapUpgrades.ApplyBox(clone, upgrade);
         MapUpgrades.PrepareRefresher(clone);
     }
@@ -398,7 +398,7 @@ internal static class MapCloneConfig
         return sprite;
     }
 
-    private static void ApplyZip(GameObject clone, JObject zip)
+    private static void ApplyZip(MapWorld world, GameObject clone, JObject zip)
     {
         var mover = clone.GetComponentInChildren<PlatformMover>(true);
         if (mover == null) return;
@@ -476,6 +476,7 @@ internal static class MapCloneConfig
         if (zip["rects"] is JArray rects && rects.Count > 0 && !RectsAreSolidRectangle(rects))
         {
             BuildPlatform(mover, rects);
+            MapZipBoxes.Attach(world, mover, zip);
             return;
         }
         // The platform's size: the game shapes it to its track (tall across a
@@ -504,6 +505,7 @@ internal static class MapCloneConfig
                 if (box != null && old > 0f) box.size = new Vector2(box.size.x * width / old, box.size.y);
             }
         }
+        MapZipBoxes.Attach(world, mover, zip);
     }
 }
 

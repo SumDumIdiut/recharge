@@ -37,6 +37,8 @@ public static class RechargeLoaderBootstrap
         Recharge.Module.Maps.RechargeMapsModule.NativeCourseStopped(course, player, finished, time);
     public static void NativeCheckpointEntered(checkpointScript checkpoint, Collider2D other) =>
         Recharge.Module.Maps.RechargeMapsModule.NativeCheckpointEntered(checkpoint, other);
+    public static System.Collections.IEnumerator WrapZipMotion(System.Collections.IEnumerator motion, PlatformMover mover) =>
+        Recharge.Module.Maps.RechargeMapsModule.WrapZipMotion(motion, mover);
 
     public static void Init(pauseMenuScript menu)
     {

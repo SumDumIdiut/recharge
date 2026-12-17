@@ -6,6 +6,7 @@ import type { Atlas } from './atlas.js';
 import type { ContentType } from './content/types.js';
 import { brushOf, contentById, contentOfLayer, PAINTABLE } from './content/index.js';
 import { COURSE } from './content/course.js';
+import { PHYSICS_BOXES } from './content/physicsBoxes.js';
 import { addLayer, dataLayer, layerIdOf, moveLayer, removeLayer, type Role } from './core/layers.js';
 import { onBackdropLoaded, type BackdropId } from './backdrop.js';
 import { onDecoLoaded } from './deco-art.js';
@@ -399,7 +400,7 @@ export class AmpEditor {
     drawGrid(ctx, cam);
     const env = { ctx, atlas: this.atlas };
     const at = (x: number, y: number): [number, number] => cam.toScreen(x * 32, (y + 1) * 32);
-    const skip = this.playtest.active ? (c: { id: string }): boolean => c.id === 'movers' : undefined;
+    const skip = this.playtest.active ? (c: { id: string }): boolean => c.id === 'movers' || c.id === PHYSICS_BOXES : undefined;
     // Overlay maps: the real game level, dimmed and non-editable, so the edits (erase/clone/hide) have context.
     if (this.baseCache && this.baseMap) {
       ctx.save();

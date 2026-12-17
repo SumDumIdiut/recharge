@@ -5,6 +5,7 @@ import type { AmpMap } from '../core/map.js';
 import { CELL } from '../core/types.js';
 import type { Atlas } from '../atlas.js';
 import { drawMoverBody, type Mover } from '../content/mover.js';
+import { drawPhysicsBox } from '../content/physicsBoxes.js';
 import { Controller } from './controller.js';
 import { CONFIDENCE, DT, physicsFor, type Physics, type PlayerRules } from './physics.js';
 import { playerBox, startState, step, stateTag, type Box, type SimState, type World } from './step.js';
@@ -184,6 +185,10 @@ export class Playtest {
         const [x0, y0] = cam.toScreen(x, top);
         drawMoverBody({ ctx, atlas }, x0, y0, p.look as Mover, CELL * cam.zoom, 1);
       }
+    }
+    for (const box of this.state.boxes ?? this.world.physicsBoxes ?? []) {
+      const [x, y] = cam.toScreen(box.x, box.y + box.h);
+      drawPhysicsBox(ctx, x, y, box.w * cam.zoom, box.h * cam.zoom);
     }
     this.trail.draw(ctx, cam);
     const b = playerBox(this.state, this.physics);

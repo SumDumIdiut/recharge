@@ -1,5 +1,7 @@
 /** The integrator: step(state, input, world) -> state, exactly one fixed frame, pure and deterministic. No DOM, no clocks. */
 import { BASE_PHYSICS, type Physics } from './physics.js';
+import { boxStates, launchBox, overlaps, pushBox, stepBoxes, type PhysicsBox, type PhysicsBoxSpawn } from './physicsBoxes.js';
+import { moveBoxesWithMover, ridesMover } from './moverBoxes.js';
 
 const CELL = 32;
 
@@ -9,7 +11,7 @@ export const BUTTON = { LEFT: 1, RIGHT: 2, UP: 4, DOWN: 8, JUMP: 16, DASH: 32 } 
 export interface Box { x: number; y: number; w: number; h: number }
 
 /** A platform that moves on a timetable (a mover). `boxAt(clock)` is where its tiles are `clock` frames into its trip (one box per tile); `cycle` is one whole trip. */
-export interface Platform { boxAt(clock: number): Box[]; auto: boolean; cycle: number; /** What the content type draws it from. */ look?: unknown }
+export interface Platform { boxAt(clock: number): Box[]; auto: boolean; boxStarts?: boolean; cycle: number; /** What the content type draws it from. */ look?: unknown }
 
 /**
  * A trigger / node zone's effect on the player, pre-converted to the sim's units (velocities already /60).
@@ -42,6 +44,8 @@ export interface SimZone {
 export interface World {
   /** Moving platforms: solid, and they carry a player standing on them. */
   platforms?: Platform[];
+  /** Physics boxes at their starting positions. */
+  physicsBoxes?: PhysicsBoxSpawn[];
   /** Whether the box overlaps any solid cell. */
   solidHits(x: number, y: number, w: number, h: number): boolean;
   hazards: Box[];
@@ -67,6 +71,10 @@ export interface SimState {
   f: number;
   /** Where each moving platform is in its trip, in frames (an on-touch one rests at 0 until touched). */
   mt: number[];
+  /** Which on-touch movers had a box on top last frame. */
+  moverBoxTouch?: boolean[];
+  /** Physics boxes after this frame's collisions. */
+  boxes?: PhysicsBox[];
   /** Which zones the player was inside last frame, so a crossing-in fires an enter effect once (indexed by world.zones). */
   zin?: boolean[];
   /** Ability overrides set by a Set-abilities zone (undefined = use the map rules in P). */
@@ -85,8 +93,6 @@ export function startState(x: number, y: number, P: Physics = BASE_PHYSICS): Sim
 }
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
 /** What the player is doing (colours the trail). */
 export type Tag = 'ground' | 'jump' | 'air' | 'wall' | 'dash';
 export function stateTag(s: SimState): Tag {
@@ -198,26 +204,42 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   // refill on the ground
   if (s.onGround) { n.airJumps = maxAirJumps; n.airDashes = maxAirDashes; }
 
-  // moving platforms: advance their clocks, then carry a player who stands on one
+  // Advance each platform only after its boxes can move, then carry the player.
   const plats = world.platforms ?? [];
   const hw = P.width / 2, H = P.height;
   let bx = s.x, by = s.y;
+  const boxes = world.physicsBoxes?.length ? boxStates(world.physicsBoxes, s.boxes ?? [], s.dashFrames > 0) : undefined;
   let pb: Box[][] = [];
   if (plats.length) {
     const old = s.mt || [];
     const mt: number[] = [];
+    const boxTouch: boolean[] = [];
     const before = plats.map((p, i) => p.boxAt(old[i] || 0));
+    pb = [...before];
     const onBox = (b: Box): boolean => s.onGround && Math.abs(s.y - (b.y + b.h)) <= 1.5 && s.x + hw > b.x && s.x - hw < b.x + b.w;
     plats.forEach((p, i) => {
       let c = old[i] || 0;
       const riding = before[i].some(onBox);
+      const boxOnTop = p.boxStarts === true && boxes?.some(box => before[i].some(tile => ridesMover(box, tile))) === true;
+      let boxTouchHandled = boxOnTop;
       if (p.auto) c = (c + 1) % p.cycle;
       else if (c > 0) c = c + 1 >= p.cycle ? 0 : c + 1;
-      else if (riding) c = 1;
+      else if (riding || (boxOnTop && !s.moverBoxTouch?.[i])) c = 1;
+      if (c !== (old[i] || 0)) {
+        const after = p.boxAt(c);
+        const blocked = (box: Box): boolean => world.solidHits(box.x, box.y, box.w, box.h)
+          || pb.some((tiles, j) => j !== i && tiles.some(tile => overlaps(box, tile)));
+        if (!boxes || moveBoxesWithMover(boxes, before[i], after, blocked)) pb[i] = after;
+        else {
+          c = old[i] || 0;
+          if (c === 0 && !s.moverBoxTouch?.[i]) boxTouchHandled = false;
+        }
+      }
       mt.push(c);
+      boxTouch.push(boxTouchHandled);
     });
     n.mt = mt;
-    pb = plats.map((p, i) => p.boxAt(mt[i]));
+    if (plats.some(p => p.boxStarts)) n.moverBoxTouch = boxTouch;
     for (let i = 0; i < plats.length; i++) {
       // the platform the player rides: every tile of it moves as one, so one tile's delta carries the player
       const bi = before[i].findIndex(onBox);
@@ -232,10 +254,21 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     for (const boxes of pb) for (const b of boxes) if (x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h) return b;
     return null;
   };
+  const blocked = (b: Box): boolean => world.solidHits(b.x, b.y, b.w, b.h) || platHit(b.x, b.y, b.w, b.h) !== null;
+  if (boxes) {
+    stepBoxes(boxes, blocked, { x: bx - hw, y: by, w: P.width, h: H }, slow);
+    n.boxes = boxes;
+  }
+  else if (s.boxes) delete n.boxes;
+  const boxHit = (x: number, y: number, w: number, h: number): PhysicsBox | undefined =>
+    boxes?.find((b) => overlaps({ x, y, w, h }, b));
+  const obstacle = (x: number, y: number, w: number, h: number): Box | null | undefined =>
+    platHit(x, y, w, h) ?? boxHit(x, y, w, h);
 
   // move one axis at a time; on a hit, rest flush against the cell edge (falling short of it would leave a gap that grows with speed).
   // a slow-mo zone scales this frame's travel (not the stored velocity, so leaving the zone resumes full speed).
   const mvx = n.vx * slow, mvy = n.vy * slow;
+  const dashing = startedDash || s.dashFrames > 0;
   let nx = bx + mvx;
   if (world.solidHits(nx - hw, by, P.width, H)) {
     const cand = mvx > 0 ? Math.floor((nx + hw) / CELL) * CELL - hw : (Math.floor((nx - hw) / CELL) + 1) * CELL + hw;
@@ -248,6 +281,20 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     nx = toLeft ? side.x - hw : side.x + side.w + hw;
     if (n.vx !== 0 && (n.vx > 0) === toLeft) n.vx = 0;
   }
+  const boxSide = boxHit(nx - hw, by, P.width, H);
+  if (boxSide && boxes && nx !== bx) {
+    const right = nx > bx;
+    const edge = right ? boxSide.x - hw : boxSide.x + boxSide.w + hw;
+    const direction = right ? 1 : -1;
+    if ((dashing ? mvx : dir) * direction > 0) {
+      if (dashing) launchBox(boxSide, mvx, mvy);
+      pushBox(boxSide, nx - edge, boxes, blocked, slow, dashing);
+    }
+    const contact = right ? Math.max(bx, boxSide.x - hw) : Math.min(bx, boxSide.x + boxSide.w + hw);
+    const nextX = right ? Math.min(nx, contact) : Math.max(nx, contact);
+    if (Math.abs(nextX - nx) > 1e-6) n.vx = 0;
+    nx = nextX;
+  }
   let ny = by + mvy;
   let onGround = false;
   if (world.solidHits(nx - hw, ny, P.width, H)) {
@@ -256,8 +303,12 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     ny = !world.solidHits(nx - hw, cand, P.width, H) && Math.abs(cand - by) <= Math.abs(mvy) ? cand : by;
     n.vy = 0;
   }
-  const hit = platHit(nx - hw, ny, P.width, H);
+  const platform = platHit(nx - hw, ny, P.width, H);
+  const verticalBox = platform ? undefined : boxHit(nx - hw, ny, P.width, H);
+  const hit = platform ?? verticalBox;
   if (hit) {
+    if (dashing && verticalBox && (mvy < 0 ? by >= hit.y + hit.h - 1.5 : mvy > 0 && by + H <= hit.y + 1.5))
+      launchBox(verticalBox, mvx, mvy);
     if (n.vy <= 0 && by >= hit.y + hit.h - 1.5) { ny = hit.y + hit.h; onGround = true; n.vy = 0; }
     else if (n.vy > 0 || by + H <= hit.y + 1.5) { ny = hit.y - H; if (n.vy > 0) n.vy = 0; }
     else { ny = hit.y + hit.h; onGround = true; n.vy = 0; }
@@ -265,7 +316,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   n.x = nx; n.y = ny; n.onGround = onGround;
 
   const box = playerBox(n, P);
-  n.wall = world.solidHits(box.x - 1, box.y, 1, box.h) || platHit(box.x - 1, box.y, 1, box.h) ? -1 : world.solidHits(box.x + box.w, box.y, 1, box.h) || platHit(box.x + box.w, box.y, 1, box.h) ? 1 : 0;
+  n.wall = world.solidHits(box.x - 1, box.y, 1, box.h) || obstacle(box.x - 1, box.y, 1, box.h) ? -1 : world.solidHits(box.x + box.w, box.y, 1, box.h) || obstacle(box.x + box.w, box.y, 1, box.h) ? 1 : 0;
 
   if (world.hazards.some((h) => overlaps(box, h))) n.dead = true;
   if (world.end && overlaps(box, world.end)) n.won = true;

@@ -5,12 +5,12 @@
  * Coordinates: a cell (cx, cy) covers level x in [cx*32, cx*32+32) and y in [cy*32, cy*32+32), y up; the game paints
  * a map's tiles at exactly those cells.
  */
-import { CONTENT } from './content/index.js';
+import { CONTENT, contentOfLayer } from './content/index.js';
 import { JsonSink } from './content/sink.js';
 import { registerNodeDefs } from './nodes/content.js';
 import { AmpMap } from './core/map.js';
 import { contentLayerOf, type EditorLayer } from './core/layers.js';
-import type { Json } from './core/types.js';
+import { CELL, type Json } from './core/types.js';
 import { isConsumedObject } from './core/foreign.js';
 import { BACKDROPS } from './backdrop.js';
 
@@ -124,11 +124,16 @@ export function mapBounds(map: AmpMap): { x0: number; y0: number; x1: number; y1
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [id, data] of Object.entries(map.layers)) {
     const course = id === 'course';
+    const bounds = contentOfLayer(id)?.bounds;
     for (const [k, v] of data) {
       let cx: number, cy: number;
       if (course) { const g = v as { x?: number; y?: number }; if (!Number.isFinite(g?.x) || !Number.isFinite(g?.y)) continue; cx = g.x as number; cy = g.y as number; }
       else { const i = k.indexOf(','); cx = +k.slice(0, i); cy = +k.slice(i + 1); }
-      x0 = Math.min(x0, cx); x1 = Math.max(x1, cx + 1); y0 = Math.min(y0, cy); y1 = Math.max(y1, cy + 1);
+      const area = bounds?.(cx, cy, v);
+      x0 = Math.min(x0, area ? area.x0 / CELL : cx);
+      y0 = Math.min(y0, area ? area.y0 / CELL : cy);
+      x1 = Math.max(x1, area ? area.x1 / CELL : cx + 1);
+      y1 = Math.max(y1, area ? area.y1 / CELL : cy + 1);
     }
   }
   return x0 === Infinity ? null : { x0, y0, x1, y1 };

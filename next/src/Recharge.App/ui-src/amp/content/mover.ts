@@ -16,7 +16,7 @@ export const MOVERS = 'movers';
 /** Where the game's zip mover lives in the level (copied from here) - the same source every map made by the old Amplifier names. */
 export const ZIP_SOURCE = { path: 'Courses/course 10/DisableBits/ZipMover (5)', srcX: 32495.9, srcY: 6181.3 };
 
-export interface Mover { dx: number; dy: number; w: number; h: number; time: number; back: number; auto: boolean; pause: number; pauseBack: number; look: string; group?: string; /** The drawn route: cells relative to the anchor, first = [0, 0], last = [dx, dy]. Drawn movers ride along it; plain ones move straight. */ path?: PathPt[]; smooth?: boolean; /** The platform's own tiles, relative to the anchor, y up, one cell each. Absent: the w x h rectangle the mover was placed with. Painting tiles on a mover fills this in. */ tiles?: PathPt[] }
+export interface Mover { dx: number; dy: number; w: number; h: number; time: number; back: number; auto: boolean; boxStarts?: boolean; pause: number; pauseBack: number; look: string; group?: string; /** The drawn route: cells relative to the anchor, first = [0, 0], last = [dx, dy]. Drawn movers ride along it; plain ones move straight. */ path?: PathPt[]; smooth?: boolean; /** The platform's own tiles, relative to the anchor, y up, one cell each. Absent: the w x h rectangle the mover was placed with. Painting tiles on a mover fills this in. */ tiles?: PathPt[] }
 
 export type PathPt = [number, number];
 
@@ -320,6 +320,9 @@ export const movers: ContentType = {
       { key: 'mode', label: 'Motion', type: 'select', hint: 'Ping-pong: loops there and back on its own. On touch: waits until the player stands on it.', get: (v) => (norm(v).auto ? 'loop' : 'touch'),
         choices: [{ value: 'loop', label: 'Ping-pong loop' }, { value: 'touch', label: 'On touch' }],
         set: (v, x) => move(norm(v), { auto: String(x) === 'loop' }) },
+      ...(norm(value).auto ? [] : [boolOption('boxStarts', 'Boxes can start this mover', false, {
+        hint: 'A physics box landing on top can start the mover.',
+      })]),
       set('pause', 'Start delay', MOVER_DEFAULT.pause, { min: 0, max: 30, step: 0.25, unit: 's', hint: 'How long it rests before leaving (after the touch, for an on-touch mover).' }),
       set('pauseBack', 'Wait at end', MOVER_DEFAULT.pauseBack, { min: 0, max: 30, step: 0.25, unit: 's' }),
       ...(norm(value).tiles ? [] : [
@@ -384,6 +387,7 @@ export const movers: ContentType = {
             // one rectangle per platform tile, from the anchor out (the loader hangs a sprite slice + collider per tile)
             rects: tiles.map(([tx, ty]) => [tx * CELL, ty * CELL, CELL, CELL]),
             ...(m.auto ? { auto: true, pauseMove: m.pause, pauseReturn: m.pauseBack } : {}),
+            ...(!m.auto && m.boxStarts === true ? { boxStarts: true, pauseMove: m.pause } : {}),
           },
           ...(m.group ? { group: m.group } : {}),
           amp: true,

@@ -29,6 +29,7 @@ internal static class MapObjects
         ["node"] = NodeSpawner.SpawnNode,
         ["customSprite"] = SpawnCustomSprite,
         ["gameSprite"] = SpawnGameSprite,
+        ["physicsBox"] = MapPhysicsBox.Spawn,
         ["clone"] = SpawnClone,
         ["erase"] = LevelOnly(Erase),
         ["hide"] = LevelOnly(Hide),
@@ -602,7 +603,7 @@ internal static class MapObjects
         if (!string.IsNullOrEmpty(course)) w.Links.Add((clone, course));
         if (obj["teleport"] is JObject teleport) w.Teleports.Add((clone, teleport));
         if (obj["levelUpgrade"] is JObject levelUpgrade) MapUpgrades.OverrideBox(clone, levelUpgrade);
-        try { MapCloneConfig.Apply(clone, obj); }
+        try { MapCloneConfig.Apply(w, clone, obj); }
         catch (Exception e) { Debug.LogWarning("[RechargeMaps] settings for '" + path + "' failed: " + e.Message); }
         MapCloneConfig.HideZoneArt(clone);
         if (obj["absolute"]?.Value<bool>() == true && obj["scale"] != null)

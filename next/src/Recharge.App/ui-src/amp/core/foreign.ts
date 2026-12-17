@@ -11,7 +11,7 @@ export interface ForeignTile { tilemap: string; name: string; x: number; y: numb
 export const BLOCK_TILEMAPS = new Set(['ground', 'blueBlocks', 'orangeBlocks', 'Ilusorywalls', 'OvergrowthDestroyedGround', 'Background']);
 export const SPIKE_TILEMAPS = new Set(['Spikes', 'blueSpikes', 'orangeSpikes']);
 /** Object types the objects content type turns back into cells (and re-writes on save). */
-export const OBJECT_TYPES = new Set(['sign', 'spring', 'checkpoint']);
+export const OBJECT_TYPES = new Set(['sign', 'spring', 'checkpoint', 'physicsBox']);
 
 const IDENT = [1, 0, 0, 1];
 
