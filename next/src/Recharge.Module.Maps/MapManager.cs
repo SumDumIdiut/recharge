@@ -48,6 +48,8 @@ internal class MapManager : MonoBehaviour
         SceneManager.sceneLoaded += (scene, mode) =>
         {
             MapSaves.OnSceneLoaded(scene, this);
+            try { PuzzleProgress.Install(scene); }
+            catch (Exception e) { Debug.LogWarning("[RechargeMaps] puzzle scene: " + e.Message); }
             // The old scene took the map's objects with it; nothing to undo.
             if (_world != null) MapEvents.Unloaded();
             _world = null;

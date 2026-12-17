@@ -9,6 +9,9 @@
     <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/IGTAP an Incremental Game That's Also a Platformer/IGTAPfullGame_Data/Managed</GameManagedDir>
     <HasGame Condition="Exists('$(GameManagedDir)/UnityEngine.CoreModule.dll')">true</HasGame>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Recharge.Module.Maps" />
+  </ItemGroup>
   <ItemGroup Condition="'$(HasGame)' == 'true'">
     <Reference Include="Assembly-CSharp"><HintPath>$(GameManagedDir)/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine"><HintPath>$(GameManagedDir)/UnityEngine.dll</HintPath><Private>false</Private></Reference>

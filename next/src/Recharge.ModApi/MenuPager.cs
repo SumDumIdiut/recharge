@@ -14,6 +14,8 @@ namespace Recharge.ModApi
     /// </summary>
     internal static class MenuPager
     {
+        internal static event Action<Button, Func<bool>> ModsPageBuilt;
+
         private sealed class Runtime : MonoBehaviour
         {
             private const float Margin = 10f;
@@ -129,6 +131,7 @@ namespace Recharge.ModApi
                     _rows[i] = CreateButton(_panel, "ModRow" + i);
                 _pageButton = CreateButton(_panel, "ModsPage");
                 _pageButton.onClick.AddListener(NextPage);
+                ModsPageBuilt?.Invoke(_pageButton, IsModsPageOpen);
                 var source = _nativeDivider != null ? _nativeDivider.GetComponentInChildren<Graphic>(true) : null;
                 for (int i = 0; i < _listDividers.Length; i++)
                 {
@@ -434,6 +437,8 @@ namespace Recharge.ModApi
                 _pageIndex = (_pageIndex + 1) % _pageCount;
                 Refresh();
             }
+
+            private bool IsModsPageOpen() => _open && !ListOpen && _pageButton.isActiveAndEnabled && _pageButton.IsInteractable();
 
             private void OpenEntry(Button row, MenuRowRegistry.Entry entry)
             {
