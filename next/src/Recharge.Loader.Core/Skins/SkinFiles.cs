@@ -91,6 +91,41 @@ namespace Recharge.Loader.Core.Skins
             Directory.EnumerateFiles(folder).OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault(f => IsPlayerImage(f) && !IsIndicatorImage(f));
 
+        /// <summary>
+        /// Heals a skin that was unpacked one level too deep. The in-game loader only scans a skin folder's top level, so a skin
+        /// zipped inside one wrapping folder ("skin-template/skin-template.png") would never be found. If <paramref name="folder"/>
+        /// has no player image at the top level but holds a single wrapping subfolder that does, this lifts that subfolder's
+        /// contents up (keeping anything already at the top, like the hub meta file) and removes the empty wrapper. Returns the
+        /// player image path after healing, or null when there was nothing safe to do. Idempotent: a healthy folder is untouched.
+        /// </summary>
+        public static string? LiftNestedSkin(string folder)
+        {
+            if (FindPlayerImage(folder) != null) return null; // already usable at the top level
+            string[] entries;
+            try { entries = Directory.EnumerateFileSystemEntries(folder).Where(e => !IsTopLevelExtra(e)).ToArray(); }
+            catch (Exception) { return null; }
+            if (entries.Length != 1 || !Directory.Exists(entries[0])) return null; // not the single-wrapping-folder case
+            string inner = entries[0];
+            if (FindPlayerImage(inner) == null) return null; // the inner folder is not a usable skin: leave it alone
+            try
+            {
+                foreach (string child in Directory.EnumerateFileSystemEntries(inner).ToArray())
+                {
+                    string dest = Path.Combine(folder, Path.GetFileName(child));
+                    if (File.Exists(dest) || Directory.Exists(dest)) continue; // a top-level copy wins (e.g. the hub meta)
+                    Directory.Move(child, dest);
+                }
+                Directory.Delete(inner, true);
+            }
+            catch (Exception) { return FindPlayerImage(folder); }
+            return FindPlayerImage(folder);
+        }
+
+        // Files that may legitimately sit at a skin folder's top level beside the wrapping folder, so they don't defeat the
+        // single-wrapping-folder test in LiftNestedSkin (the hub meta the installer writes next to the extracted content).
+        private static bool IsTopLevelExtra(string path) =>
+            string.Equals(Path.GetFileName(path), HubMetaFile, StringComparison.OrdinalIgnoreCase);
+
         public static string? FindIndicatorImage(string folder, IndicatorKind kind)
         {
             var names = NamesFor(kind);
@@ -132,7 +167,7 @@ namespace Recharge.Loader.Core.Skins
                 .OrderBy(f => f.display, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(f => f.path, StringComparer.OrdinalIgnoreCase))
             {
-                var image = FindPlayerImage(path);
+                var image = FindPlayerImage(path) ?? LiftNestedSkin(path); // heal a skin unpacked one level too deep
                 var name = Path.GetFileName(path);
                 if (image == null)
                 {
