@@ -212,6 +212,10 @@ namespace Recharge.App.Library
                     using ZipArchive zip = FolderStore.OpenZip(package);
                     FolderStore.ExtractSafely(zip, tmp);
                     if (Directory.GetFiles(tmp, "*", SearchOption.AllDirectories).Length == 0) throw new InvalidOperationException("the skin package is empty");
+                    // A skin zipped inside one wrapping folder (the hub allows "files at the top or inside one folder") would
+                    // leave the player image one level down, where the in-game loader only ever scans the folder's top level
+                    // and so skips the skin. Lift a single wrapping folder up, exactly as mods and themes do above.
+                    FlattenSingleRootFolder(tmp);
                     return null;
                 }
                 case ContentKind.Theme:
