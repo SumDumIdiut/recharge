@@ -21,12 +21,14 @@ namespace Recharge.Module.Skins
         private const string RowName = "SkinmodPanel";
         private const string VanillaLabel = "Default (vanilla)";
 
-        private const int PageSize = 6;
+        private const int PageSize = 7;
         private const float RowSpacing = 36f;
         private const float RowWidth = 410f;
         private const float RowHeight = 30f;
-        private const float FirstRowY = 100f;
+        private const float ListCenterY = -5f;
+        private const float FirstRowY = ListCenterY + (PageSize - 1) * RowSpacing / 2f;
         private const float PagerY = -165f;
+        private const float SelectionInset = 28f;
 
         private IRechargeHost _host;
         private SkinController _controller;
@@ -42,7 +44,7 @@ namespace Recharge.Module.Skins
         private TMP_Text _pageLabel;
         private Button _prevButton;
         private Button _nextButton;
-        private Image _highlight;
+        private RectTransform _selectionCheck;
 
         public void Init(IRechargeHost host, SkinController controller)
         {
@@ -108,29 +110,23 @@ namespace Recharge.Module.Skins
             _rows.Clear();
             _rowLabels.Clear();
             var root = panel.transform;
-            // Pull the title/close in to match this smaller panel (the default
-            // places them at +/-300, i.e. for a ~600-tall panel, which left the
-            // title floating above and a big empty band under it).
-            PauseMenuHelper.NormalizePanelLayout(panel, 210f, -210f);
+            // Center the heading between the upper frame and the divider.
+            PauseMenuHelper.NormalizePanelLayout(panel, 193f, -210f);
             var panelRt = panel.GetComponent<RectTransform>();
             if (panelRt != null) panelRt.sizeDelta = new Vector2(480f, 500f);
 
-            // The native panel title already reads "Skinmod", so a hint and a
-            // single divider sit just under it, above the list.
-            AddLabel(root, "SkinPanel_Hint", new Vector2(0, 170), new Vector2(440, 24), "Pick a skin to wear it in game",
-                15f, new Color(1f, 1f, 1f, 0.7f), TextAlignmentOptions.Center);
+            var title = root.Find("Settings")?.GetComponent<TMP_Text>();
+            if (title != null)
+            {
+                title.rectTransform.sizeDelta = new Vector2(420f, 50f);
+                title.enableAutoSizing = false;
+                title.fontSize = 40f;
+            }
+
             PanelWidgets.CreateDivider(root, new Vector2(0, 150), 440);
 
             var boxSprite = PanelWidgets.FindPanelSprite(root, out var boxType);
-            PanelWidgets.CreateBox(root, new Vector2(0, -5), new Vector2(440, 270), boxSprite, boxType, 2.2f);
-
-            // A persistent amber highlight sits behind the current skin's row
-            // (created before the rows so the row text stays on top).
-            _highlight = PanelWidgets.CreateSwatch(root, new Vector2(0, FirstRowY), new Vector2(RowWidth + 10f, RowSpacing - 2f),
-                new Color(PanelWidgets.DefaultAccentColor.r, PanelWidgets.DefaultAccentColor.g, PanelWidgets.DefaultAccentColor.b, 0.22f));
-            _highlight.raycastTarget = false;
-            _highlight.gameObject.name = "SkinHighlight";
-            _highlight.gameObject.SetActive(false);
+            PanelWidgets.CreateBox(root, new Vector2(0, ListCenterY), new Vector2(440, 270), boxSprite, boxType, 2.2f);
 
             for (int i = 0; i < PageSize; i++)
             {
@@ -139,18 +135,51 @@ namespace Recharge.Module.Skins
                     new Vector2(RowWidth, RowHeight), "", 18f, Color.white, TextAlignmentOptions.Center,
                     () => OnSkinRowClicked(slot));
                 _rows.Add(go);
-                _rowLabels.Add(LabelOf(go));
+                var label = LabelOf(go);
+                if (label != null)
+                {
+                    // Keep the names centered and leave room for the check.
+                    label.rectTransform.offsetMin = new Vector2(SelectionInset, 0);
+                    label.rectTransform.offsetMax = new Vector2(-SelectionInset, 0);
+                }
+                _rowLabels.Add(label);
             }
 
+            // Draw the check independently of the game's bitmap font.
+            _selectionCheck = PanelWidgets.CreateContainer(root, "SkinSelectionCheck", Vector2.zero);
+            AddCheckStroke(_selectionCheck, new Vector2(-7, 0), new Vector2(-2, -5));
+            AddCheckStroke(_selectionCheck, new Vector2(-2, -5), new Vector2(8, 5));
+            _selectionCheck.gameObject.SetActive(false);
+
+            var back = panel.GetComponent<PanelEscapeCloser>()?.CloseButton;
+            var orange = back != null ? back.colors.normalColor : Color.white;
+            if (orange.r <= orange.g) orange = new Color(1f, 0.53f, 0.08f, 1f);
             _prevButton = AddButton(root, "SkinsPrev", new Vector2(-100, PagerY), new Vector2(100, 34),
-                "< Prev", 17f, PanelWidgets.DefaultAccentColor, TextAlignmentOptions.Right, () => ChangePage(-1)).GetComponent<Button>();
+                "< Prev", 17f, orange, TextAlignmentOptions.Right, () => ChangePage(-1)).GetComponent<Button>();
             _nextButton = AddButton(root, "SkinsNext", new Vector2(100, PagerY), new Vector2(100, 34),
-                "Next >", 17f, PanelWidgets.DefaultAccentColor, TextAlignmentOptions.Left, () => ChangePage(1)).GetComponent<Button>();
+                "Next >", 17f, orange, TextAlignmentOptions.Left, () => ChangePage(1)).GetComponent<Button>();
+            // Use the dimmer shade for both pager buttons at rest, including at the ends of the list.
+            foreach (var button in new[] { _prevButton, _nextButton })
+            {
+                var colors = button.colors;
+                colors.normalColor = colors.disabledColor;
+                button.colors = colors;
+            }
             _pageLabel = AddLabel(root, "SkinsPage", new Vector2(0, PagerY), new Vector2(80, 28), "1/1",
                 16f, new Color(1f, 1f, 1f, 0.75f), TextAlignmentOptions.Center);
 
             PanelWidgets.CreateDivider(root, new Vector2(0, -190), 440);
             return true;
+        }
+
+        private static void AddCheckStroke(Transform parent, Vector2 start, Vector2 end)
+        {
+            const float width = 3f;
+            Vector2 delta = end - start;
+            var stroke = PanelWidgets.CreateImage(parent, (start + end) * 0.5f, new Vector2(delta.magnitude + width, width));
+            stroke.color = Color.green;
+            stroke.raycastTarget = false;
+            stroke.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
         }
 
         private void Refresh()
@@ -171,11 +200,12 @@ namespace Recharge.Module.Skins
 
             int current = _controller.CurrentIndex + 1; // display index; 0 = vanilla
             bool currentOnPage = current >= _page * PageSize && current < (_page + 1) * PageSize && current < count;
-            if (_highlight != null)
+            if (_selectionCheck != null)
             {
-                _highlight.gameObject.SetActive(currentOnPage);
+                _selectionCheck.gameObject.SetActive(currentOnPage);
                 if (currentOnPage)
-                    _highlight.rectTransform.anchoredPosition = new Vector2(0, FirstRowY - (current - _page * PageSize) * RowSpacing);
+                    _selectionCheck.anchoredPosition = new Vector2((SelectionInset - RowWidth) / 2f,
+                        FirstRowY - (current - _page * PageSize) * RowSpacing);
             }
 
             for (int i = 0; i < _rows.Count; i++)
@@ -192,7 +222,7 @@ namespace Recharge.Module.Skins
                 if (label == null) continue;
                 label.richText = false; // skin names are user-chosen: "<" must show as-is
                 label.text = name ?? "";
-                label.color = Color.white; // the amber highlight marks the worn skin
+                label.color = Color.white;
                 PanelWidgets.FitLabel(label);
             }
 
