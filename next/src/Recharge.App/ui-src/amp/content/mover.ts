@@ -26,6 +26,8 @@ export interface Mover {
   tiles?: PathPt[];
   /** Absent on legacy maps, whose original game motion is kept. */
   motion?: 'pingpong' | 'oneway' | 'loop';
+  /** Restore the previous movement pattern when a closed loop is reopened. */
+  openMotion?: 'pingpong' | 'oneway';
   activation?: 'auto' | 'player' | 'box' | 'either' | 'trigger' | 'occupied';
   /** Remember an explicit choice of type for vertical automatic platforms. */
   elevator?: boolean;
@@ -191,6 +193,20 @@ export function withRoute(m: Mover, path: PathPt[]): Mover {
 }
 
 const round = (n: number, d = 2): number => Math.round(n * 10 ** d) / 10 ** d;
+
+/** Changing the movement pattern can change the route length, so retain its speed. */
+function changeMotion(m: Mover, motion: NonNullable<Mover['motion']>): Mover {
+  const next = configured(m, { motion });
+  const length = distance(m), ratio = length > 0 ? distance(next) / length : 1;
+  return { ...next, time: m.time * ratio, back: m.back * ratio };
+}
+
+function closeLoop(m: Mover, closed: boolean): Mover {
+  if ((m.motion === 'loop') === closed) return m;
+  if (closed) return { ...changeMotion(m, 'loop'), openMotion: m.motion === 'oneway' ? 'oneway' : 'pingpong' };
+  const { openMotion, ...next } = changeMotion(m, m.openMotion ?? 'pingpong');
+  return next;
+}
 
 /** The zip sprite: 96 x 96 of three-band rows/columns (caps and rails at the border, the quilted core in the middle) meant to be 9-sliced as one connected texture. */
 const ZIP_BORDER = 32; // one third: a tile takes exactly one third of the sprite
@@ -479,16 +495,15 @@ export const movers: ContentType = {
           { ...set('dy', 'End offset Y', MOVER_DEFAULT.dy, { min: -400, max: 400, step: 1, unit: 'cells' }), set: (v, y) => withRoute(norm(v), [[0, 0], [norm(v).dx, Number(y)]]) },
         ]),
         { key: 'length', label: 'Length', type: 'readout', get: (v) => round(distance(norm(v))) + ' cells', set: (v) => v },
+        { key: 'closedLoop', label: 'Closed loop', type: 'bool',
+          hint: 'Connect the last checkpoint directly to the start. The platform follows the closed route instead of reversing at the end.',
+          get: (v) => norm(v).motion === 'loop', set: (v, x) => closeLoop(norm(v), !!x) },
         ...(ctx?.key ? [reverse] : []),
-        choose('motion', 'Movement', [['pingpong', 'Back and forth'], ['oneway', 'One way'], ['loop', 'Continuous loop']],
-          (v) => norm(v).motion ?? 'pingpong', (v, x) => {
-            const p = norm(v), next = configured(p, { motion: x as Mover['motion'] });
-            const ratio = distance(p) > 0 ? distance(next) / distance(p) : 1;
-            return { ...next, time: p.time * ratio, back: p.back * ratio };
-          }, 'A continuous loop connects its final waypoint back to the start.'),
+        ...(mode === 'loop' ? [] : [choose('motion', 'Movement', [['pingpong', 'Back and forth'], ['oneway', 'One way']],
+          (v) => norm(v).motion ?? 'pingpong', (v, x) => changeMotion(norm(v), x as 'pingpong' | 'oneway'))]),
       ]),
       ...group('Speed and timing', [
-        timing('time', 'Forward speed', true), timing('time', 'Travel time', false),
+        timing('time', mode === 'loop' ? 'Loop speed' : 'Forward speed', true), timing('time', mode === 'loop' ? 'Lap time' : 'Travel time', false),
         ...(mode === 'pingpong' ? [
           { ...check('matchReturn', 'Match return speed', false), set: (v, x) => configured(norm(v), { matchReturn: !!x, ...(x ? { back: norm(v).time } : {}) }) },
           ...(m.matchReturn ? [] : [timing('back', 'Return speed', true), timing('back', 'Return time', false)]),
