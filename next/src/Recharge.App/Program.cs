@@ -8,6 +8,17 @@ namespace Recharge.App
         [STAThread]
         private static int Main(string[] args)
         {
+            // WebKitGTK's DMABUF renderer crashes the web-content subprocess on launch across a range
+            // of Linux GPU/driver/VM setups: the WebKitWebProcess dies with a GLib-GObject
+            // "invalid (NULL) pointer instance" / g_signal_connect_data G_TYPE_CHECK_INSTANCE failure,
+            // the view never loads, and the startup watchdog then kills the app. Disabling that renderer
+            // is the standard, low-cost fix (compositing is unaffected). Honour an explicit override.
+            if (!OperatingSystem.IsWindows() &&
+                Environment.GetEnvironmentVariable("WEBKIT_DISABLE_DMABUF_RENDERER") == null)
+            {
+                Environment.SetEnvironmentVariable("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
+
             AppOptions options;
             try
             {
