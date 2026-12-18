@@ -19,7 +19,7 @@ internal static class MapRespawn
         _hadBlockSwap = null;
     }
 
-    public static void Tick(Movement mv)
+    public static void Tick(Movement mv, MapWorld world)
     {
         if (mv == null) return;
         // Reaching a checkpoint is the point worth writing down, so it is saved as it happens
@@ -31,6 +31,8 @@ internal static class MapRespawn
         var dead = Reflect.GetField<bool>(mv, "isDead");
         if (dead && !_wasDead)
         {
+            foreach (var zip in world.ZipMotions)
+                if (zip != null && zip.ResetDeath) zip.ResetMotion();
             // Movement.respawn's own choice: the course reset point unless the Checkpoints setting is on.
             var toCourse = !mv.isRespawningAtCheckpoints && mv.courseResetPoint != Vector2.zero;
             Debug.Log("[RechargeMaps] died at " + Level(mv.transform.position) + "; respawns at the " + (toCourse ? "course reset point " + (mv.courseResetPoint - (Vector2)FloatingOriginOffset()) : "checkpoint " + mv.respawnPoint) + " (Checkpoints setting " + (mv.isRespawningAtCheckpoints ? "on" : "off") + ")");

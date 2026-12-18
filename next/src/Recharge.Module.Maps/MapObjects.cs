@@ -395,7 +395,7 @@ internal static class MapObjects
         ["move"] = "6aa8e0", ["teleport"] = "b07bff", ["kill"] = "ff4f6d", ["swapBlocks"] = "e0c36a",
         ["respawn"] = "41f88d", ["zoom"] = "7ad7f0", ["message"] = "f0f07a", ["launch"] = "ff9a3c",
         ["boost"] = "7affc3", ["abilities"] = "9ae66e", ["refill"] = "5fd4a0", ["slowmo"] = "b0a0ff",
-        ["music"] = "c792ff", ["sfx"] = "f0a7ff", ["wind"] = "8fd0ff", ["media"] = "c792ff",
+        ["music"] = "c792ff", ["sfx"] = "f0a7ff", ["wind"] = "8fd0ff", ["media"] = "c792ff", ["startZip"] = "41f88d",
     };
 
     // A see-through coloured panel the size of the trigger box, drawn above the level so the zone is visible while playing.
@@ -422,7 +422,7 @@ internal static class MapObjects
         AddTriggerSprite(go, kind, bw, bh);
         // A zone can belong to a group too, so a show / hide / toggle trigger can switch it on and off. For the
         // group-acting kinds, "group" is instead the target they act on, so they are not members themselves.
-        if (kind != "show" && kind != "hide" && kind != "toggle" && kind != "move") MapGroups.Add(w, obj, go);
+        if (kind != "show" && kind != "hide" && kind != "toggle" && kind != "move" && kind != "startZip") MapGroups.Add(w, obj, go);
         if (kind == "media" || kind == "background")
         {
             var media = go.AddComponent<MapMediaTrigger>();

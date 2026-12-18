@@ -189,7 +189,7 @@ internal static class MapCloneConfig
 
     /// <summary>The drawn route's waypoints (level-unit offsets from the platform's start) as a polyline: a Catmull-Rom curve through
     /// them (sampled every half cell) when smooth, the raw drawn corners otherwise. Minus the repeated or lone points.</summary>
-    private static List<Vector2> SampleZipPath(JArray path, bool smooth)
+    internal static List<Vector2> SampleZipPath(JArray path, bool smooth)
     {
         var pts = new List<Vector2>();
         foreach (var token in path)
@@ -291,7 +291,7 @@ internal static class MapCloneConfig
             }
     }
 
-    private static void BuildPlatform(PlatformMover mover, JArray rects)
+    private static void BuildPlatform(PlatformMover mover, JArray rects, bool centred = false, JArray tileArt = null)
     {
         var sr = mover.GetComponent<SpriteRenderer>();
         var box = mover.GetComponent<BoxCollider2D>();
@@ -330,7 +330,8 @@ internal static class MapCloneConfig
             body.layer = mover.gameObject.layer;
             body.tag = mover.gameObject.tag;
             body.transform.SetParent(mover.transform, false);
-            body.transform.localPosition = new Vector3((start.x * TileCells + rw / 2f) / scale.x, (start.y * TileCells + rh / 2f) / scale.y, 0f);
+            float shift = centred ? TileCells / 2f : 0f;
+            body.transform.localPosition = new Vector3((start.x * TileCells + rw / 2f - shift) / scale.x, (start.y * TileCells + rh / 2f - shift) / scale.y, 0f);
             var art = body.AddComponent<SpriteRenderer>();
             art.sprite = sr.sprite;
             art.drawMode = sr.drawMode == SpriteDrawMode.Simple ? SpriteDrawMode.Simple : SpriteDrawMode.Tiled;
@@ -353,16 +354,47 @@ internal static class MapCloneConfig
             piece.layer = mover.gameObject.layer;
             piece.tag = mover.gameObject.tag;
             piece.transform.SetParent(mover.transform, false);
-            piece.transform.localPosition = new Vector3((r[0].Value<float>() + r[2].Value<float>() / 2f) / scale.x, (r[1].Value<float>() + r[3].Value<float>() / 2f) / scale.y, 0f);
+            float shift = centred ? TileCells / 2f : 0f;
+            piece.transform.localPosition = new Vector3((r[0].Value<float>() + r[2].Value<float>() / 2f - shift) / scale.x, (r[1].Value<float>() + r[3].Value<float>() / 2f - shift) / scale.y, 0f);
             var col = piece.AddComponent<BoxCollider2D>();
             col.size = Vector2.Scale(size, fit);
         }
         sr.enabled = false;
         if (box != null) box.enabled = false;
+        if (tileArt != null && tileArt.Count == tiles.Count)
+        {
+            var sprites = new List<(JObject tile, Sprite sprite)>();
+            foreach (var token in tileArt)
+            {
+                if (token is not JObject tile) break;
+                var art = MapTiles.Resolve(tile["tilemap"]?.Value<string>(), tile) as UnityEngine.Tilemaps.Tile;
+                if (art == null || art.sprite == null) break;
+                sprites.Add((tile, art.sprite));
+            }
+            // Fall back to the native body if a custom tile is unavailable.
+            if (sprites.Count == tiles.Count)
+            {
+                foreach (var art in bodies) art.enabled = false;
+                sync.enabled = false;
+                foreach (var (tile, sprite) in sprites)
+                {
+                    var go = new GameObject("PlatformArt");
+                    go.transform.SetParent(mover.transform, false);
+                    float shift = centred ? 0f : TileCells / 2f;
+                    go.transform.localPosition = new Vector3((tile["x"].Value<float>() + shift) / scale.x, (tile["y"].Value<float>() + shift) / scale.y, 0f);
+                    var art = go.AddComponent<SpriteRenderer>();
+                    art.sprite = sprite;
+                    art.drawMode = SpriteDrawMode.Simple;
+                    go.transform.localScale = new Vector3(TileCells / (sprite.bounds.size.x * scale.x), TileCells / (sprite.bounds.size.y * scale.y), 1f);
+                    art.sortingLayerID = sr.sortingLayerID;
+                    art.sortingOrder = sr.sortingOrder;
+                }
+            }
+        }
     }
 
     /** True when the per-tile rects fill a full solid rectangle; then the native ZipMover sprite is resized, not rebuilt. */
-    private static bool RectsAreSolidRectangle(JArray rects)
+    private static bool RectsAreSolidRectangle(JArray rects, bool centred = false)
     {
         var cells = new HashSet<long>();
         int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
@@ -378,7 +410,7 @@ internal static class MapCloneConfig
             if (cy > maxY) maxY = cy;
         }
         long w = maxX - minX + 1, h = maxY - minY + 1;
-        return cells.Count == w * h;
+        return cells.Count == w * h && (!centred || (minX + maxX == 0 && minY + maxY == 0));
     }
 
     /** A mover tile spans this many level units (the editor emits one rect per tile). */
@@ -406,6 +438,7 @@ internal static class MapCloneConfig
         var end = endArr != null && endArr.Count == 2 ? new Vector2(endArr[0].Value<float>(), endArr[1].Value<float>()) : Vector2.zero;
         // Positions is an array of a private struct: edit boxed copies, write them back.
         var posField = typeof(PlatformMover).GetField("Positions", BindingFlags.Instance | BindingFlags.NonPublic);
+        bool controlled = zip["control"] is JObject;
         List<Vector2> drawnSamples = null;
         if (posField?.GetValue(mover) is Array positions && positions.Length >= 2)
         {
@@ -447,11 +480,24 @@ internal static class MapCloneConfig
                     }
                 }
             }
-            if (auto) mover.gameObject.AddComponent<MapZipAutoStart>().FirstPause = zip["pauseMove"]?.Value<float>() ?? 1f;
+            if (controlled && posField.GetValue(mover) is Array configured)
+            {
+                for (int i = 0; i < configured.Length; i++)
+                {
+                    var phase = configured.GetValue(i);
+                    elemType.GetField("autoStartNextPhase")?.SetValue(phase, false);
+                    elemType.GetField("nextPhaseOnEnter")?.SetValue(phase, false);
+                    elemType.GetField("nextPhaseOnExit")?.SetValue(phase, false);
+                    configured.SetValue(phase, i);
+                }
+            }
+            else if (auto) mover.gameObject.AddComponent<MapZipAutoStart>().FirstPause = zip["pauseMove"]?.Value<float>() ?? 1f;
         }
         if (drawnSamples != null)
         {
             // The track is a child copy per stretch of the drawn route, so it follows the curves; the node sits at the route's end.
+            if (controlled && zip["control"]["motion"]?.Value<string>() == "loop" && drawnSamples.Count > 1 && drawnSamples[drawnSamples.Count - 1] != drawnSamples[0])
+                drawnSamples.Add(drawnSamples[0]);
             BuildZipTrack(clone, drawnSamples);
         }
         else
@@ -473,9 +519,9 @@ internal static class MapCloneConfig
         }
         // An irregular (non-rectangular) platform: rebuild it from per-tile slices. A plain rectangle keeps the native
         // ZipMover sprite (its cogs and movement) and is just resized below, which is smooth and correctly sized.
-        if (zip["rects"] is JArray rects && rects.Count > 0 && !RectsAreSolidRectangle(rects))
+        if (zip["rects"] is JArray rects && rects.Count > 0 && (zip["art"] is JArray || !RectsAreSolidRectangle(rects, controlled)))
         {
-            BuildPlatform(mover, rects);
+            BuildPlatform(mover, rects, controlled, zip["art"] as JArray);
             MapZipBoxes.Attach(world, mover, zip);
             return;
         }

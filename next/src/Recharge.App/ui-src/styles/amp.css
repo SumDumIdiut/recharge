@@ -39,6 +39,10 @@
 .amp-thumb { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 3px; }
 .amp-brush-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .amp-options, .amp-rules { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.amp-option-section { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px; }
+.amp-option-section summary { cursor: pointer; color: var(--text); font-weight: 600; }
+.amp-option-section > .amp-options { margin-top: 8px; }
+.amp-mover-preview { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .amp-row { display: flex; align-items: center; gap: 6px; font-size: 12px; justify-content: space-between; }
 .amp-row.is-off { opacity: .5; }
 .amp-mini { width: 26px; height: 26px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); cursor: pointer; }
@@ -52,6 +56,7 @@
 .amp-opt-row { align-items: center; }
 .amp-opt-label { flex: 1; min-width: 0; }
 .amp-opt-row .amp-text { width: 104px; }
+.amp-option-section .amp-opt-row select.amp-text { width: 126px; }
 .amp-opt-row .amp-num { width: 64px; }
 .amp-wide { width: 100%; padding: 4px 6px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; margin-top: 6px; }
 select.amp-wide { margin-top: 0; }

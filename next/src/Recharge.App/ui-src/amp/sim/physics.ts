@@ -70,6 +70,7 @@ export interface Physics {
   /** from the map's player rules (real) */
   airJumps: number;
   airDashes: number;
+  wallJumps: number;
   dashUnlocked: boolean;
   wallJumpUnlocked: boolean;
 }
@@ -79,6 +80,7 @@ export interface Physics {
  *  'map-rules'  - from the map's `player` block.                'plausible' - a small, flagged approximation. */
 export const CONFIDENCE: Record<string, 'map-rules' | 'plausible' | 'game-asset' | 'game-code'> = {
   airJumps: 'map-rules', airDashes: 'map-rules', dashUnlocked: 'map-rules', wallJumpUnlocked: 'map-rules',
+  wallJumps: 'game-asset',
   // magnitudes read from the serialized scene:
   gravity: 'game-asset', fallMax: 'game-asset', runAccel: 'game-asset', runMax: 'game-asset',
   jumpVel: 'game-asset', coyote: 'game-asset', wallJumpX: 'game-asset', wallJumpY: 'game-asset',
@@ -121,6 +123,7 @@ export const BASE_PHYSICS: Physics = {
   height: 37,             // game-code: the controller's probes span y -18..+19
   airJumps: 0,
   airDashes: 0,
+  wallJumps: 4,           // game-asset: maxWallJumps on the full game's player (level1)
   dashUnlocked: false,
   wallJumpUnlocked: false,
 };

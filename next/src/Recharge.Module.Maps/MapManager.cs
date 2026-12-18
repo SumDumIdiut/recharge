@@ -231,7 +231,11 @@ internal class MapManager : MonoBehaviour
     {
         SaveSlots.Initialize();
         MapSaves.Tick();
-        if (_world != null) MapRespawn.Tick(MapUpgrades.GamePlayer());
+        if (_world != null)
+        {
+            _world.ZipPlayer = MapUpgrades.GamePlayer();
+            MapRespawn.Tick(_world.ZipPlayer, _world);
+        }
         if (_world != null) MapStages.Tick(_world);
         if (_world != null) MapSpawn.TickSwitcher(_world, this);
         var zone = Singleton<ZoneLoader>.Instance != null ? Singleton<ZoneLoader>.Instance.activeZone : 0;

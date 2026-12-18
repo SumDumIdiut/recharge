@@ -1,7 +1,7 @@
 /** Build the simulation world from the editor's map: solid cells, spike boxes, the end gate. */
 import { solidAt } from '../content/blocks.js';
-import { COURSE, END_BOX, END_LIFT, gate, gatePoint } from '../content/course.js';
-import { MOVERS, cycleSeconds, isDrawn, moverBoxes, norm, offsetAlong, progressAt, tilesOf } from '../content/mover.js';
+import { COURSE, END_BOX, END_LIFT, START_BOX, START_LIFT, RESET_BOX, RESET_LIFT, courses, gate, gatePoint } from '../content/course.js';
+import { MOVERS, activationOf, cycleSeconds, initialSeconds, limitStep, norm, offsetAlong, progressAt, tilesOf } from '../content/mover.js';
 import { boxMotion, PHYSICS_BOXES, physicsBoxAt } from '../content/physicsBoxes.js';
 import { eachLayer } from '../core/layers.js';
 import { VINE, parseVine, vineBoxes } from '../content/vines.js';
@@ -28,6 +28,7 @@ interface Getters { num: (k: string, d?: number) => number; bool: (k: string) =>
 /** Fold one effect (a trigger kind or a node behaviour) onto a zone, centred at (cx, cy). Returns false if the effect has no player-physics meaning in the sim (music, groups, swap-blocks...). */
 function applyEffect(z: SimZone, id: string, cx: number, cy: number, g: Getters): boolean {
   switch (id) {
+    case 'startZip': z.enterMoverGroup = g.str('group'); return true;
     case 'launch': case 'setVelocity': z.enterVel = [g.num('vx') * VEL, g.num('vy') * VEL]; return true;
     case 'wind': z.insideWind = [g.num('vx') * WIND, g.num('vy') * WIND]; return true;
     case 'boost': case 'scaleStats': {
@@ -51,6 +52,14 @@ function applyEffect(z: SimZone, id: string, cx: number, cy: number, g: Getters)
 /** The trigger zones and node zones that act on the player, as sim boxes with pre-converted effects. */
 function buildZones(map: AmpMap): SimZone[] {
   const out: SimZone[] = [];
+  for (const course of courses(map)) {
+    const gates = [...(course.start ? [{ cell: course.start, shape: START_BOX, lift: START_LIFT }] : []),
+      ...course.resets.map(r => ({ cell: r.cell, shape: RESET_BOX, lift: RESET_LIFT }))];
+    for (const { cell, shape, lift } of gates) {
+      const [x, y] = gatePoint(cell, lift);
+      out.push({ box: { x: x + shape.dx - shape.w / 2, y: y + shape.dy - shape.h / 2, w: shape.w, h: shape.h }, resetMovers: true });
+    }
+  }
   // triggers: wind uses wx/wy, the rest use their own field names mapped to the shared vx/vy/tx/ty/speed... keys
   for (const { data } of eachLayer(map, TRIGGERS)) {
     for (const [key, value] of data) {
@@ -58,7 +67,7 @@ function buildZones(map: AmpMap): SimZone[] {
       const kind = typeof t.kind === 'string' ? t.kind : '';
       const c = parseKey(key), cx = c.x * CELL + CELL / 2, cy = c.y * CELL + CELL / 2;
       const w = numOf(t.w, 256), h = numOf(t.h, 256);
-      const z: SimZone = { box: { x: cx - w / 2, y: cy - h / 2, w, h } };
+      const z: SimZone = { box: { x: cx - w / 2, y: cy - h / 2, w, h }, ...(kind === 'startZip' && t.once === true ? { moverOnce: true } : {}) };
       const g: Getters = {
         num: (k, d = 0) => (kind === 'wind' && k === 'vx' ? numOf(t.wx, d) : kind === 'wind' && k === 'vy' ? numOf(t.wy, d) : numOf(t[k], d)),
         bool: (k) => t[k] === true,
@@ -125,17 +134,22 @@ export function buildWorld(map: AmpMap): World {
   const platforms: Platform[] = [];
   for (const { data } of eachLayer(map, MOVERS)) {
     for (const [key, value] of [...data].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-      const m = norm(value), { start, end } = moverBoxes(key, value);
+      const m = norm(value);
       const o = parseKey(key);
       platforms.push({
         auto: m.auto, boxStarts: m.boxStarts === true, look: m,
-        cycle: Math.max(1, Math.round(cycleSeconds(m) * 60)),
+        ...(m.motion ? {
+          motion: m.motion, activation: activationOf(m), group: m.group,
+          initial: initialSeconds(m) * 60, initialWait: m.startProgress ? m.pause * 60 : 0, carryBoxes: m.carryBoxes !== false, pushBoxes: m.pushBoxes !== false,
+          refreshAbilities: m.refreshAbilities !== false, reverse: m.obstruction === 'reverse',
+          resetDeath: !!m.resetDeath, resetCourse: !!m.resetCourse,
+          limitClock: (from: number, to: number) => limitStep(m, from / 60, to / 60) * 60,
+        } : {}),
+        cycle: Math.max(1, m.motion ? cycleSeconds(m) * 60 : Math.round(cycleSeconds(m) * 60)),
         // one box per platform tile, all translated together along the mover's path
         boxAt(clock) {
           const k = progressAt(m, clock / 60);
-          let dx: number, dy: number;
-          if (isDrawn(m)) { [dx, dy] = offsetAlong(m, k); dx *= CELL; dy *= CELL; }
-          else { dx = (end.x - start.x) * k; dy = (end.y - start.y) * k; }
+          const [px, py] = offsetAlong(m, k), dx = px * CELL, dy = py * CELL;
           return tilesOf(m).map(([tx, ty]) => ({ x: (o.x + tx) * CELL + dx, y: (o.y + ty) * CELL + dy, w: CELL, h: CELL }));
         },
       });

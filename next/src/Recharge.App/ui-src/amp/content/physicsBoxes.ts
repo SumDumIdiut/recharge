@@ -9,7 +9,7 @@ const DEFAULT_PERCENT = 100;
 const MIN_PERCENT = 25;
 const MAX_PERCENT = 200;
 
-export interface BoxMotionOptions { walkPush?: boolean; pushSpeed?: number; dashLaunch?: boolean; launchForce?: number }
+export interface BoxMotionOptions { walkPush?: boolean; pushSpeed?: number; dashLaunch?: boolean; launchForce?: number; refreshAbilities?: boolean }
 interface BoxSettings extends BoxMotionOptions { widthTiles?: number; heightTiles?: number; group?: string }
 type SizeKey = 'widthTiles' | 'heightTiles';
 type MotionKey = 'pushSpeed' | 'launchForce';
@@ -35,6 +35,7 @@ const OPTIONS = [
   percentOption('pushSpeed', 'Walk push speed', 'How quickly the box moves when the player walks into its side.'),
   boolOption('dashLaunch', 'Dash can launch', true),
   percentOption('launchForce', 'Launch force', 'Scales the launch speed and upward lift of a dash.'),
+  boolOption('refreshAbilities', 'Refresh abilities', false, { hint: 'Refills wall jumps, air jumps and dashes when the player touches the side or stands on top.' }),
   groupOption(),
 ];
 
@@ -47,6 +48,7 @@ export function boxMotion(value: unknown): BoxMotionOptions {
     ...(pushSpeed !== DEFAULT_PERCENT ? { pushSpeed } : {}),
     ...(box?.dashLaunch === false ? { dashLaunch: false } : {}),
     ...(launchForce !== DEFAULT_PERCENT ? { launchForce } : {}),
+    ...(box?.refreshAbilities === true ? { refreshAbilities: true } : {}),
   };
 }
 

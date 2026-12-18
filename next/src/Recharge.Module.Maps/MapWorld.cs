@@ -49,6 +49,8 @@ internal class MapWorld
     public readonly List<(GameObject go, JObject cfg)> Teleports = new List<(GameObject, JObject)>();
     public readonly Dictionary<string, Sprite> CustomImages = new Dictionary<string, Sprite>();
     public readonly List<MapPhysicsBox> PhysicsBoxes = new List<MapPhysicsBox>();
+    public readonly List<MapZipMotion> ZipMotions = new List<MapZipMotion>();
+    public Movement ZipPlayer;
     public int ZipLayers;
     // Placed objects and free spikes with their place in the editor's stack.
     public readonly List<(int order, GameObject go)> Stacked = new List<(int, GameObject)>();

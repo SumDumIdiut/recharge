@@ -5,23 +5,45 @@
  */
 import type { AmpMap } from '../core/map.js';
 import { eachLayer } from '../core/layers.js';
-import { CELL, parseKey, type Json } from '../core/types.js';
-import { resolveCell, tileSet, TILESETS } from '../tiling.js';
+import { CELL, cellKey, parseKey, type Json } from '../core/types.js';
+import { quarterTileName, resolveCell, tileSet, TILESETS } from '../tiling.js';
 import { drawResolved } from '../tileart.js';
 import type { JsonSink } from './sink.js';
-import { ampLayer, groupOption, boolOption, numberOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
+import { ampLayer, groupOption, numberOption, type Brush, type ContentType, type DrawEnv, type OptionCtx, type OptionDef } from './types.js';
 
 export const MOVERS = 'movers';
 
 /** Where the game's zip mover lives in the level (copied from here) - the same source every map made by the old Amplifier names. */
 export const ZIP_SOURCE = { path: 'Courses/course 10/DisableBits/ZipMover (5)', srcX: 32495.9, srcY: 6181.3 };
 
-export interface Mover { dx: number; dy: number; w: number; h: number; time: number; back: number; auto: boolean; boxStarts?: boolean; pause: number; pauseBack: number; look: string; group?: string; /** The drawn route: cells relative to the anchor, first = [0, 0], last = [dx, dy]. Drawn movers ride along it; plain ones move straight. */ path?: PathPt[]; smooth?: boolean; /** The platform's own tiles, relative to the anchor, y up, one cell each. Absent: the w x h rectangle the mover was placed with. Painting tiles on a mover fills this in. */ tiles?: PathPt[] }
+export interface Mover {
+  dx: number; dy: number; w: number; h: number;
+  time: number; back: number; auto: boolean; boxStarts?: boolean; pause: number; pauseBack: number;
+  look: string; group?: string;
+  /** Route cells relative to the anchor, first = [0, 0], last = [dx, dy]. */
+  path?: PathPt[]; smooth?: boolean;
+  /** The platform's painted tiles, or the w x h rectangle when absent. */
+  tiles?: PathPt[];
+  /** Absent on legacy maps, whose original game motion is kept. */
+  motion?: 'pingpong' | 'oneway' | 'loop';
+  activation?: 'auto' | 'player' | 'box' | 'either' | 'trigger' | 'occupied';
+  /** Remember an explicit choice of type for vertical automatic platforms. */
+  elevator?: boolean;
+  matchReturn?: boolean; accelerate?: boolean; decelerate?: boolean; startProgress?: number;
+  carryBoxes?: boolean; pushBoxes?: boolean; refreshAbilities?: boolean;
+  obstruction?: 'stop' | 'reverse'; resetDeath?: boolean; resetCourse?: boolean;
+  tilesetArt?: boolean;
+}
 
 export type PathPt = [number, number];
 
 export const MOVER_DEFAULT: Mover = { dx: 8, dy: 0, w: 3, h: 3, time: 3, back: 1.75, auto: true, pause: 1, pauseBack: 0.5, look: 'zip' };
 export const norm = (v: unknown): Mover => ({ ...MOVER_DEFAULT, ...((v as Partial<Mover>) || {}) });
+export const activationOf = (m: Mover): NonNullable<Mover['activation']> => m.activation ?? (m.auto ? 'auto' : m.boxStarts ? 'either' : 'player');
+export const configured = (m: Mover, patch: Partial<Mover> = {}): Mover => {
+  const activation = patch.activation ?? activationOf(m);
+  return { ...m, motion: m.motion ?? 'pingpong', activation, ...patch, auto: activation === 'auto', boxStarts: activation === 'box' || activation === 'either' };
+};
 
 /** The platform's tiles as offsets from the anchor, y up: the tiles you painted, or the w x h rectangle a rect mover implies (the anchor under the square's middle, down-left of centre for even widths, as the old box centring was). */
 export function tilesOf(m: Mover): PathPt[] {
@@ -64,13 +86,15 @@ export function smoothPath(pts: PathPt[], samplesPerSegment = 8): PathPt[] {
   return out;
 }
 
-/** The drawn route as one polyline of cells, corners and all (a plain mover has none). */
+/** The route as one polyline of cells, closing the track for a continuous loop. */
 export function routePoints(m: Mover): PathPt[] {
-  return m.smooth && isDrawn(m) ? smoothPath(m.path!) : (m.path && m.path.length >= 2 ? m.path : []);
+  const pts = m.smooth && isDrawn(m) ? smoothPath(m.path!) : (m.path && m.path.length >= 2 ? m.path : [[0, 0], [m.dx, m.dy]] as PathPt[]);
+  return m.motion === 'loop' && (pts[pts.length - 1][0] !== 0 || pts[pts.length - 1][1] !== 0) ? [...pts, [0, 0]] : pts;
 }
 
 /** Cumulative length along the polyline, then the offset (dx, dy) at progress k (0..1) - what the sim, the playtest and the drawing all share. */
 export function offsetAlong(m: Mover, k: number): PathPt {
+  if (!m.path && m.motion !== 'loop') return [m.dx * k, m.dy * k];
   const pts = routePoints(m);
   if (!pts.length) return [m.dx * k, m.dy * k];
   if (k <= 0) return pts[0];
@@ -82,7 +106,8 @@ export function offsetAlong(m: Mover, k: number): PathPt {
     const seg = stepLen(pts[i - 1], pts[i]);
     if (walked + seg >= target) {
       const f = seg > 0 ? (target - walked) / seg : 0;
-      return [round(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f), round(pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f)];
+      const x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f;
+      return m.motion ? [x, y] : [round(x), round(y)];
     }
     walked += seg;
   }
@@ -91,26 +116,80 @@ export function offsetAlong(m: Mover, k: number): PathPt {
 
 const stepLen = (a: PathPt, b: PathPt): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-/** What a mover looks like in the editor: the game's zip mover sprite, or a block of any tile set (the platform's "block kind"). The game itself always plays its zip mover. */
+/** The native zip mover sprite or a platform built from one of the game's tile sets. */
 export const LOOKS = [{ value: 'zip', label: 'Zip mover' }, ...TILESETS.map((t) => ({ value: t.id, label: t.label + ' blocks' }))];
 
 /** One full trip in seconds: wait, ride out, wait at the end, ride back. */
-export const cycleSeconds = (m: Mover): number => m.pause + m.time + m.pauseBack + m.back;
-export const distance = (m: Mover): number => Math.hypot(m.dx, m.dy);
+export const cycleSeconds = (m: Mover): number => m.pause + m.time + (m.motion === 'oneway' ? 0 : m.pauseBack) + (m.motion === 'oneway' || m.motion === 'loop' ? 0 : m.back);
+export function distance(m: Mover): number {
+  const pts = routePoints(m);
+  return pts.slice(1).reduce((total, p, i) => total + stepLen(pts[i], p), 0);
+}
+/** The same optional acceleration/deceleration curve is evaluated in the game. */
+export function ease(m: Mover, t: number): number {
+  if (m.accelerate && m.decelerate) return t * t * (3 - 2 * t);
+  if (m.accelerate) return t * t;
+  if (m.decelerate) return 1 - (1 - t) * (1 - t);
+  return t;
+}
+export function initialSeconds(m: Mover): number {
+  const progress = Math.max(0, Math.min(1, (m.startProgress ?? 0) / 100));
+  if (!progress) return 0;
+  if (progress === 1) return m.pause + m.time;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (ease(m, mid) < progress) lo = mid; else hi = mid;
+  }
+  return m.pause + m.time * (lo + hi) / 2;
+}
 
 /** How far along its path (0 at the start, 1 at the end) a mover is `t` seconds into its trip. Pure; the simulation and the editor share it. */
 export function progressAt(m: Mover, t: number): number {
   if (t < m.pause) return 0;
   t -= m.pause;
-  if (t < m.time) return m.time > 0 ? t / m.time : 1;
+  if (t < m.time) return m.time > 0 ? ease(m, t / m.time) : 1;
   t -= m.time;
-  if (t < m.pauseBack) return 1;
+  if (t < m.pauseBack || m.motion === 'oneway' || m.motion === 'loop') return 1;
   t -= m.pauseBack;
-  return t < m.back ? 1 - (m.back > 0 ? t / m.back : 1) : 0;
+  return t < m.back ? 1 - (m.back > 0 ? ease(m, t / m.back) : 1) : 0;
 }
 
-type Dir = 'right' | 'left' | 'up' | 'down' | 'custom';
-const dirOf = (m: Mover): Dir => (m.dy === 0 && m.dx > 0 ? 'right' : m.dy === 0 && m.dx < 0 ? 'left' : m.dx === 0 && m.dy > 0 ? 'up' : m.dx === 0 && m.dy < 0 ? 'down' : 'custom');
+/** End a physics step at a corner before starting the next straight leg. */
+export function limitStep(m: Mover, current: number, next: number): number {
+  const crosses = (a: number, b: number, x: number) => (a < x - 0.00001 && b > x) || (a > x + 0.00001 && b < x);
+  for (const boundary of [m.pause, m.pause + m.time, m.pause + m.time + m.pauseBack])
+    if (crosses(current, next, boundary)) next = boundary;
+  if (m.smooth) return next;
+  const a = progressAt(m, current), b = progressAt(m, next), pts = routePoints(m), length = distance(m);
+  if (length <= 0 || a === b) return next;
+  let total = 0, target = b;
+  for (let i = 1; i < pts.length - 1; i++) {
+    total += stepLen(pts[i - 1], pts[i]);
+    const ax = pts[i][0] - pts[i - 1][0], ay = pts[i][1] - pts[i - 1][1];
+    const bx = pts[i + 1][0] - pts[i][0], by = pts[i + 1][1] - pts[i][1];
+    if (Math.abs(ax * by - ay * bx) <= 0.000001 && ax * bx + ay * by > 0) continue;
+    const corner = total / length;
+    if (crosses(a, target, corner)) target = corner;
+  }
+  if (target === b) return next;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2, at = progressAt(m, current + (next - current) * mid);
+    if ((at < target) === (a < b)) lo = mid; else hi = mid;
+  }
+  return current + (next - current) * (lo + hi) / 2;
+}
+
+/** Preserve both speeds when a creator edits the geometry. */
+export function withRoute(m: Mover, path: PathPt[]): Mover {
+  const last = path[path.length - 1];
+  // A checkpoint path with just a start and end is still a checkpoint path.
+  const next = { ...m, dx: last[0], dy: last[1], path: path.length > 2 || isDrawn(m) ? path : undefined, smooth: false };
+  const old = distance(m), ratio = old > 0 ? distance(next) / old : 1;
+  return { ...next, time: Math.max(0.05, round(m.time * ratio, 3)), back: Math.max(0.05, round(m.back * ratio, 3)) };
+}
+
 const round = (n: number, d = 2): number => Math.round(n * 10 ** d) / 10 ** d;
 
 /** The zip sprite: 96 x 96 of three-band rows/columns (caps and rails at the border, the quilted core in the middle) meant to be 9-sliced as one connected texture. */
@@ -163,6 +242,21 @@ function body(env: DrawEnv, x: number, y: number, m: Mover, size: number, alpha:
 
 /** Draw a mover's platform with its top-left at (x, y) pixels - also how the playtest draws it in motion. */
 export const drawMoverBody = body;
+
+/** Reuse the same autotiler as the editor's platform body for in-game art. */
+function platformArt(m: Mover): Json[] | undefined {
+  const set = TILESETS.find(t => t.id === m.look);
+  if (!set || (!m.motion && !m.tilesetArt)) return undefined;
+  const tiles = tilesOf(m);
+  const has = (x: number, y: number) => tiles.some(([a, b]) => a === x && b === y);
+  return tiles.map(([x, y]) => {
+    const r = resolveCell(set, (dx, dy) => has(x + dx, y + dy));
+    const tile = 'tile' in r ? r.tile : quarterTileName(set.family, r.quarters);
+    return { x: x * CELL, y: y * CELL, tilemap: set.tilemap, tileName: tile,
+      ...('parts' in r ? { spriteFrom: { ref: r.base, base: r.base, pixels: r.parts } }
+        : 'quarters' in r ? { spriteFrom: { ref: r.ref, quarters: r.quarters } } : {}) };
+  });
+}
 
 /** The zip's route strip: the art's riveted rail edge repeated along the line - the game's own track look. */
 function drawStrip(env: DrawEnv, x1: number, y1: number, x2: number, y2: number, size: number, alpha: number): void {
@@ -254,10 +348,37 @@ function drawCog(env: DrawEnv, x: number, y: number, size: number, alpha = 1): v
   ctx.globalAlpha = prev;
 }
 
-/** The picker's presets: one zip mover — the 3 x 3 tile platform. Its mode, direction and look are the brush's options (motion, direction, block kind); drawing its route is the zip path tool's job. */
-const PRESETS: Record<string, { label: string; value: Partial<Mover> }> = {
-  zip: { label: 'Zip mover', value: {} },
-};
+/** All types use the same brush and can be changed on an existing platform. */
+const ZIP_BRUSH: Brush = { id: 'zip', label: 'Zip mover', group: 'Moving', thumb: { mover: MOVER_DEFAULT } };
+
+function moverType(m: Mover): string {
+  const activation = activationOf(m);
+  return activation === 'auto' && m.elevator !== false && verticalRoute(m) ? 'elevator' : activation;
+}
+
+const verticalRoute = (m: Mover): boolean => distance(m) > 0 && routePoints(m).every(([x]) => x === 0);
+
+function setType(m: Mover, type: string): Mover {
+  if (type !== 'elevator') return configured(m, { activation: type as Mover['activation'], elevator: false });
+  let next = m;
+  if (!verticalRoute(m)) {
+    const path = m.path ?? [[0, 0], [m.dx, m.dy]] as PathPt[];
+    // Keep every checkpoint and its spacing when turning a route vertical.
+    let length = 0;
+    const sign = Math.sign(m.dy) || 1;
+    const vertical = path.map((p, i): PathPt => {
+      if (i) length += stepLen(path[i - 1], p);
+      return [0, Math.round(length) * sign];
+    });
+    if (!length) vertical[vertical.length - 1] = [0, 8 * sign];
+    next = withRoute(m, vertical);
+  }
+  return configured(next, { activation: 'auto', elevator: true, matchReturn: true, back: next.time });
+}
+
+function checkpointPath(m: Mover): Mover {
+  return m.path && m.path.length >= 2 ? m : configured(m, { path: [[0, 0], [m.dx, m.dy]], smooth: false });
+}
 
 const move = (m: Mover, patch: Partial<Mover>): Mover => ({ ...m, ...patch });
 const set = (key: keyof Mover, label: string, def: number, extra: Partial<OptionDef>): OptionDef => ({
@@ -273,70 +394,118 @@ export const movers: ContentType = {
   roles: ['main'],
   exclusive: false,
   live: true,
-  brushes: Object.entries(PRESETS).map(([id, p]): Brush => ({ id, label: p.label, group: 'Moving', thumb: { mover: { ...MOVER_DEFAULT, ...p.value } } })),
-  place: (brush) => ({ ...MOVER_DEFAULT, ...(PRESETS[brush.id]?.value ?? {}) }),
+  brushes: [ZIP_BRUSH],
+  place: () => configured(MOVER_DEFAULT),
   brushOf(value) {
-    if (!value) return null;
-    // one zip type: every mover is the zip brush, whatever it is like (its options say the rest)
-    return { brush: movers.brushes.find((b) => b.id === 'zip') as Brush };
+    return value ? { brush: ZIP_BRUSH } : null;
   },
-  options(value?: unknown): OptionDef[] {
-    const isd = value !== undefined && isDrawn(norm(value));
-    const pathLen = (m: Mover): number => {
-      const pts = routePoints(m);
-      let total = 0;
-      for (let i = 1; i < pts.length; i++) total += stepLen(pts[i - 1], pts[i]);
-      return total;
+  options(value?: unknown, ctx?: OptionCtx): OptionDef[] {
+    const m = norm(value), drawn = isDrawn(value), mode = m.motion ?? 'pingpong';
+    const choose = (key: string, label: string, choices: Array<[string, string]>, get: OptionDef['get'], set: OptionDef['set'], hint?: string): OptionDef =>
+      ({ key, label, type: 'select', choices: choices.map(([value, label]) => ({ value, label })), get, set, hint });
+    const check = (key: keyof Mover, label: string, def: boolean, hint?: string): OptionDef => ({
+      key, label, type: 'bool', hint, get: (v) => norm(v)[key] ?? def,
+      set: (v, x) => configured(norm(v), { [key]: !!x }),
+    });
+    const group = (name: string, options: OptionDef[]): OptionDef[] => options.map(o => ({ ...o, section: name }));
+    const timing = (key: 'time' | 'back', label: string, speed: boolean): OptionDef => ({
+      key: key + (speed ? 'Speed' : 'Time'), label, type: 'number', min: speed ? 0.1 : 0.05, max: speed ? 100 : 600,
+      step: speed ? 0.5 : 0.25, unit: speed ? 'cells/s' : 's',
+      get: (v) => { const p = norm(v); return round(speed ? distance(p) / Math.max(0.05, p[key]) : p[key], 3); },
+      set: (v, x) => {
+        const p = norm(v), seconds = Math.max(0.05, speed ? distance(p) / Number(x) : Number(x));
+        return configured(p, { [key]: seconds, ...(key === 'time' && p.matchReturn ? { back: seconds } : {}) });
+      },
+    });
+    const relocate = (v: unknown, x: number, y: number, c: OptionCtx, replacement: Mover = norm(v)) => {
+      if (!c.layer || !c.key) return [];
+      const key = cellKey(x, y);
+      if (key === c.key) return [{ layer: c.layer, key, value: replacement }];
+      if (c.map.get(c.layer, key) !== undefined) return [];
+      return [{ layer: c.layer, key: c.key, value: undefined }, { layer: c.layer, key, value: replacement }];
+    };
+    const position = (axis: 'x' | 'y'): OptionDef => ({
+      key: 'position' + axis, label: 'Position ' + axis.toUpperCase(), type: 'number', unit: 'cells', min: -100000, max: 100000,
+      get: (_v, c) => c?.key ? parseKey(c.key)[axis] : 0, set: (v) => v,
+      edits(v, x, c) { const p = parseKey(c.key!); return relocate(v, axis === 'x' ? Number(x) : p.x, axis === 'y' ? Number(x) : p.y, c); },
+    });
+    const reverse: OptionDef = {
+      key: 'reverseRoute', label: 'Reverse start and end', type: 'button',
+      hint: 'Move the platform to the end and reverse the order of its waypoints. The destination must be free.', get: () => '', set: (v) => v,
+      edits(v, _x, c) {
+        const p = norm(v), o = parseKey(c.key!);
+        if (!p.dx && !p.dy && !p.path) return [];
+        const x = Math.round(p.dx), y = Math.round(p.dy);
+        const path = (p.path ?? [[0, 0], [p.dx, p.dy]] as PathPt[]).slice().reverse().map(([px, py], i): PathPt => i === 0 ? [0, 0] : [px - x, py - y]);
+        const next = { ...p, dx: -x, dy: -y, path: p.path ? path : undefined };
+        return relocate(v, o.x + x, o.y + y, c, next);
+      },
     };
     return [
-      { key: 'look', label: 'Block kind', type: 'select', choices: LOOKS, hint: "What the platform is made of. The editor shows it; the game plays its own zip mover.", get: (v) => norm(v).look, set: (v, x) => move(norm(v), { look: String(x) }) },
-      ...(isd ? [] : [{ key: 'dir', label: 'Direction', type: 'select', hint: 'Which way it rides from its start. Pick a direction, then set the distance.', get: (v) => dirOf(norm(v)),
-        choices: [{ value: 'right', label: 'Right' }, { value: 'left', label: 'Left' }, { value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }, { value: 'custom', label: 'Custom (diagonal)' }],
-        set: (v: unknown, x: unknown) => {
-          const m = norm(v), d = Math.max(1, Math.round(distance(m)) || 1);
-          const to: Record<string, [number, number]> = { right: [d, 0], left: [-d, 0], up: [0, d], down: [0, -d] };
-          const t = to[String(x)];
-          return t ? move(m, { dx: t[0], dy: t[1] }) : m;
-        } } as OptionDef]),
-      { key: 'dist', label: isd ? 'Length' : 'Distance', type: 'number', min: 1, max: 400, step: 1, unit: 'cells', hint: isd ? 'How long the drawn route is.' : 'How far it rides (the trip keeps its speed).',
-        get: (v) => round(isd ? pathLen(norm(v)) : distance(norm(v))),
-        set: (v, x) => {
-          const m = norm(v);
-          if (isd) {
-            // scale the whole drawn route to the length asked for
-            const now = pathLen(m), n = Math.max(1, Number(x)), k = now > 0 ? n / now : 1;
-            if (Math.abs(k - 1) < 0.001) return m;
-            return { ...m, time: round(m.time * k, 3), back: round(m.back * k, 3) };
-          }
-          const d = distance(m), n = Math.max(1, Number(x));
-          if (d === 0) return move(m, { dx: n });
-          const k = n / d;
-          return move(m, { dx: round(m.dx * k), dy: round(m.dy * k), time: round(m.time * k, 3), back: round(m.back * k, 3) });
-        } },
-      { key: 'speed', label: 'Speed', type: 'number', min: 0.5, max: 100, step: 0.5, unit: 'cells/s', hint: 'How fast it rides out (the return keeps its own time).',
-        get: (v) => { const m = norm(v); const d = isd ? pathLen(m) : distance(m); return round(m.time > 0 ? d / m.time : 0); },
-        set: (v, x) => { const m = norm(v); const d = isd ? pathLen(m) : distance(m); return move(m, { time: round(d / Math.max(0.1, Number(x)), 3) }); } },
-      set('back', 'Return time', MOVER_DEFAULT.back, { min: 0.2, max: 120, step: 0.25, unit: 's', hint: 'Seconds to ride back to the start.' }),
-      { key: 'mode', label: 'Motion', type: 'select', hint: 'Ping-pong: loops there and back on its own. On touch: waits until the player stands on it.', get: (v) => (norm(v).auto ? 'loop' : 'touch'),
-        choices: [{ value: 'loop', label: 'Ping-pong loop' }, { value: 'touch', label: 'On touch' }],
-        set: (v, x) => move(norm(v), { auto: String(x) === 'loop' }) },
-      ...(norm(value).auto ? [] : [boolOption('boxStarts', 'Boxes can start this mover', false, {
-        hint: 'A physics box landing on top can start the mover.',
-      })]),
-      set('pause', 'Start delay', MOVER_DEFAULT.pause, { min: 0, max: 30, step: 0.25, unit: 's', hint: 'How long it rests before leaving (after the touch, for an on-touch mover).' }),
-      set('pauseBack', 'Wait at end', MOVER_DEFAULT.pauseBack, { min: 0, max: 30, step: 0.25, unit: 's' }),
-      ...(norm(value).tiles ? [] : [
-        set('w', 'Width', MOVER_DEFAULT.w, { min: 1, max: 40, step: 1, unit: 'cells' }),
-        set('h', 'Height', MOVER_DEFAULT.h, { min: 1, max: 40, step: 1, unit: 'cells' }),
+      ...group('Platform', [
+        choose('type', 'Type', [['auto', 'Automatic'], ['elevator', 'Elevator'], ['player', 'Touch activated'], ['box', 'Box activated'],
+          ['either', 'Player or box'], ['trigger', 'Trigger activated'], ['occupied', 'While occupied']],
+          (v) => moverType(norm(v)), (v, x) => setType(norm(v), String(x)),
+          'Elevator turns the route vertical and matches the return speed. Other types set how the platform starts.'),
+        { ...groupOption(), hint: 'Use the same group name on a Start zip mover trigger to activate this mover. Show, hide and move triggers also use this name.' },
+        { key: 'look', label: 'Appearance', type: 'select', choices: LOOKS, get: (v) => norm(v).look, set: (v, x) => move(norm(v), { look: String(x), tilesetArt: true }) },
+        ...(ctx?.key ? [position('x'), position('y')] : []),
+        { key: 'tiles', label: 'Painted tiles', type: 'readout', get: (v) => tilesOf(norm(v)).length, set: (v) => v, hint: 'Paint or erase tiles on the platform to change its shape.' },
       ]),
-      ...(isd ? [] : [
-        set('dx', 'End offset X', MOVER_DEFAULT.dx, { min: -200, max: 200, step: 1, unit: 'cells', hint: 'The end point, sideways from the start (negative: left).' }),
-        set('dy', 'End offset Y', MOVER_DEFAULT.dy, { min: -200, max: 200, step: 1, unit: 'cells', hint: 'The end point, up from the start (negative: down).' }),
+      ...group('Path', [
+        { ...choose('pathType', 'Path type', [['straight', 'Straight'], ['checkpoints', 'Checkpoint path']],
+          (v) => isDrawn(v) ? 'checkpoints' : 'straight', (v, x) => {
+            const p = norm(v);
+            if (x === 'checkpoints') return checkpointPath(p);
+            if (!isDrawn(v)) return p;
+            const end: PathPt = p.dx || p.dy ? [p.dx, p.dy] : p.path!.find(([px, py]) => px || py) ?? [8, 0];
+            return { ...withRoute(p, [[0, 0], end]), path: undefined };
+          }, 'A checkpoint path follows the waypoints you place on the map.'), tool: (x) => x === 'checkpoints' ? 'zippath' : undefined },
+        { key: 'editCheckpoints', label: 'Edit checkpoint path (C)', type: 'button', tool: 'zippath',
+          hint: 'Click empty space to add a checkpoint, drag its handle to move it, or Ctrl-click to remove it.',
+          get: () => '', set: (v) => checkpointPath(norm(v)) },
+        ...(drawn ? [{ key: 'checkpointCount', label: 'Checkpoints', type: 'readout' as const, get: (v: unknown) => norm(v).path?.length ?? 2, set: (v: unknown) => v }] : []),
+        ...(drawn ? [] : [
+          choose('dir', 'Direction', [['horizontal', 'Horizontal'], ['vertical', 'Vertical'], ['diagonal', 'Diagonal']],
+            (v) => { const p = norm(v); return p.dy === 0 ? 'horizontal' : p.dx === 0 ? 'vertical' : 'diagonal'; },
+            (v, x) => {
+              const p = norm(v), d = Math.max(1, Math.round(Math.hypot(p.dx, p.dy)));
+              const sx = Math.sign(p.dx) || 1, sy = Math.sign(p.dy) || 1;
+              const diag = Math.max(1, Math.round(d / Math.SQRT2));
+              const end: PathPt = x === 'horizontal' ? [sx * d, 0] : x === 'vertical' ? [0, sy * d] : [sx * diag, sy * diag];
+              return withRoute(p, [[0, 0], end]);
+            }),
+          { ...set('dx', 'End offset X', MOVER_DEFAULT.dx, { min: -400, max: 400, step: 1, unit: 'cells' }), set: (v, x) => withRoute(norm(v), [[0, 0], [Number(x), norm(v).dy]]) },
+          { ...set('dy', 'End offset Y', MOVER_DEFAULT.dy, { min: -400, max: 400, step: 1, unit: 'cells' }), set: (v, y) => withRoute(norm(v), [[0, 0], [norm(v).dx, Number(y)]]) },
+        ]),
+        { key: 'length', label: 'Length', type: 'readout', get: (v) => round(distance(norm(v))) + ' cells', set: (v) => v },
+        ...(ctx?.key ? [reverse] : []),
+        choose('motion', 'Movement', [['pingpong', 'Back and forth'], ['oneway', 'One way'], ['loop', 'Continuous loop']],
+          (v) => norm(v).motion ?? 'pingpong', (v, x) => {
+            const p = norm(v), next = configured(p, { motion: x as Mover['motion'] });
+            const ratio = distance(p) > 0 ? distance(next) / distance(p) : 1;
+            return { ...next, time: p.time * ratio, back: p.back * ratio };
+          }, 'A continuous loop connects its final waypoint back to the start.'),
       ]),
-      ...(isd ? [{ key: 'smooth', label: 'Curve', type: 'select', hint: 'Smooth: the platform rides a curve through the drawn shape. Corners: it rims the shape you drew, cell by cell.', get: (v) => (norm(v).smooth === false ? 'corner' : 'smooth'),
-        choices: [{ value: 'smooth', label: 'Smooth curve' }, { value: 'corner', label: 'Drawn corners' }],
-        set: (v: unknown, x: unknown) => move(norm(v), { smooth: String(x) !== 'corner' }) } as OptionDef] : []),
-      groupOption(),
+      ...group('Speed and timing', [
+        timing('time', 'Forward speed', true), timing('time', 'Travel time', false),
+        ...(mode === 'pingpong' ? [
+          { ...check('matchReturn', 'Match return speed', false), set: (v, x) => configured(norm(v), { matchReturn: !!x, ...(x ? { back: norm(v).time } : {}) }) },
+          ...(m.matchReturn ? [] : [timing('back', 'Return speed', true), timing('back', 'Return time', false)]),
+        ] : []),
+        { ...set('pause', 'Start delay', MOVER_DEFAULT.pause, { min: 0, max: 30, step: 0.25, unit: 's' }), set: (v, x) => configured(norm(v), { pause: Number(x) }) },
+        ...(mode !== 'oneway' ? [{ ...set('pauseBack', 'End delay', MOVER_DEFAULT.pauseBack, { min: 0, max: 30, step: 0.25, unit: 's' }), set: (v: unknown, x: unknown) => configured(norm(v), { pauseBack: Number(x) }) }] : []),
+        check('accelerate', 'Gradual acceleration', false), check('decelerate', 'Gradual deceleration', false),
+        { ...numberOption('startProgress', 'Starting position', 0, { min: 0, max: 100, unit: '%' }), set: (v, x) => configured(norm(v), { startProgress: Number(x) }) },
+      ]),
+      ...group('Physics', [
+        check('carryBoxes', 'Carry boxes', true, 'If off, a box resting on top obstructs the mover.'),
+        check('pushBoxes', 'Push boxes', true, 'If off, a box in its path obstructs the mover.'),
+        check('refreshAbilities', 'Refresh player abilities', true),
+        choose('obstruction', 'Box obstruction', [['stop', 'Wait until clear'], ['reverse', 'Reverse direction']],
+          v => norm(v).obstruction ?? 'stop', (v, x) => configured(norm(v), { obstruction: x as Mover['obstruction'] })),
+      ]),
+      ...group('Advanced', [check('resetDeath', 'Reset on death', false), check('resetCourse', 'Reset on course restart', false)]),
     ];
   },
   draw(env: DrawEnv, _map, _x, _y, value, sx, sy, size) {
@@ -347,7 +516,7 @@ export const movers: ContentType = {
     const b = tileBounds(m);
     const x0 = cx + b.minX * size - size / 2, y0 = cy - (b.maxY + 0.5) * size;
     ctx.save();
-    if (isDrawn(m)) {
+    if (isDrawn(value) || m.motion === 'loop') {
       // the game's beam track along the drawn route (segment by segment), the ghost platform, the mount cog at the end
       const pts = routePoints(m);
       for (let i = 1; i < pts.length; i++) drawTrack(env, cx + pts[i - 1][0] * size, cy - pts[i - 1][1] * size, cx + pts[i][0] * size, cy - pts[i][1] * size, size, 1);
@@ -362,6 +531,10 @@ export const movers: ContentType = {
       drawPoint(env, ex, ey, size);
     }
     ctx.restore();
+    if (m.motion && m.startProgress) {
+      const [ix, iy] = offsetAlong(m, m.startProgress / 100);
+      body(env, x0 + ix * size, y0 - iy * size, m, size, 0.45);
+    }
     body(env, x0, y0, m, size, 1);
     drawMechanism(env, cx, cy, size); // the drive mechanism (centre mount + four gears), like the prefab
     ctx.strokeStyle = m.auto ? '#dc72ec' : '#ffd24a';
@@ -376,6 +549,7 @@ export const movers: ContentType = {
         const drawn = isDrawn(m);
         const bounds = tileBounds(m);
         const tiles = tilesOf(m);
+      const art = platformArt(m);
         sink.objects.push({
           type: 'clone', ...ZIP_SOURCE, x: c.x * CELL + CELL / 2, y: c.y * CELL + CELL / 2, order: 0,
           zip: {
@@ -388,6 +562,17 @@ export const movers: ContentType = {
             rects: tiles.map(([tx, ty]) => [tx * CELL, ty * CELL, CELL, CELL]),
             ...(m.auto ? { auto: true, pauseMove: m.pause, pauseReturn: m.pauseBack } : {}),
             ...(!m.auto && m.boxStarts === true ? { boxStarts: true, pauseMove: m.pause } : {}),
+            ...(m.motion ? {
+              control: {
+                motion: m.motion, activation: activationOf(m), startProgress: m.startProgress ?? 0,
+                accelerate: !!m.accelerate, decelerate: !!m.decelerate,
+                carryBoxes: m.carryBoxes !== false, pushBoxes: m.pushBoxes !== false,
+                refreshAbilities: m.refreshAbilities !== false, obstruction: m.obstruction ?? 'stop',
+                resetDeath: !!m.resetDeath, resetCourse: !!m.resetCourse,
+              },
+              pauseMove: m.pause, pauseReturn: m.pauseBack,
+            } : {}),
+            ...(art ? { art } : {}),
           },
           ...(m.group ? { group: m.group } : {}),
           amp: true,
@@ -451,18 +636,18 @@ export function moverAt(map: AmpMap, dl: string, x: number, y: number): { x: num
   for (const [key, v] of data) {
     if (!isDrawn(v)) continue;
     const o = parseKey(key);
-    for (const pts of sampleRoutes(v)) {
-      for (const [px, py] of pts) {
-        const d = Math.hypot(o.x + px - x, o.y + py - y);
-        if (d <= 0.5 && (!best || d < best.dist)) best = { key, dist: d };
-      }
+    const pts = routePoints(v);
+    for (let i = 1; i < pts.length; i++) {
+      const d = segmentDistance([x - o.x, y - o.y], pts[i - 1], pts[i]);
+      if (d <= 0.5 && (!best || d < best.dist)) best = { key, dist: d };
     }
   }
   return best ? parseKey(best.key) : null;
 }
 
-/** The drawn mover's routes as polylines of absolute cells (one per drawn mover: its sampled curve). */
-function sampleRoutes(m: Mover): PathPt[][] {
-  const pts = routePoints(m);
-  return pts.length >= 2 ? [pts] : [];
+/** Closest distance to a route segment, including its endpoints. */
+export function segmentDistance(p: PathPt, a: PathPt, b: PathPt): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1], length = dx * dx + dy * dy;
+  const t = length > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }

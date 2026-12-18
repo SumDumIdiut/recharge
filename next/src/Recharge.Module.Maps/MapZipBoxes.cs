@@ -20,9 +20,11 @@ internal sealed class MapZipBoxes : MonoBehaviour
     private static readonly FieldInfo Phase = Reflect.FieldOf<PlatformMover>("indexInPositions");
     private static readonly FieldInfo OnEnter = Positions?.FieldType.GetElementType()?.GetField("nextPhaseOnEnter");
     private static readonly WaitForFixedUpdate PhysicsStep = new WaitForFixedUpdate();
+    private static readonly Dictionary<(float bounce, PhysicsMaterialCombine2D combine), PhysicsMaterial2D> SurfaceMaterials = new Dictionary<(float, PhysicsMaterialCombine2D), PhysicsMaterial2D>();
 
     private readonly List<RaycastHit2D> _hits = new List<RaycastHit2D>();
     private readonly Dictionary<MapPhysicsBox, float> _travel = new Dictionary<MapPhysicsBox, float>();
+    private readonly HashSet<MapPhysicsBox> _riders = new HashSet<MapPhysicsBox>();
     private MapWorld _world;
     private PlatformMover _mover;
     private Rigidbody2D _body;
@@ -32,6 +34,9 @@ internal sealed class MapZipBoxes : MonoBehaviour
     private bool _hadRider;
     private float _startDelay;
     private float _startAt = -1f;
+    internal bool CarryBoxes = true;
+    internal bool PushBoxes = true;
+    private MapZipMotion _motion;
 
     public static void Attach(MapWorld world, PlatformMover mover, JObject zip)
     {
@@ -45,16 +50,50 @@ internal sealed class MapZipBoxes : MonoBehaviour
         interaction._boxStarts = zip["auto"]?.Value<bool>() != true && zip["boxStarts"]?.Value<bool>() == true;
         interaction._startDelay = Mathf.Max(0f, zip["pauseMove"]?.Value<float>() ?? 0f);
 
+        var ground = world.RealTilemap("ground");
+        int boxLayer = ground != null ? 1 << ground.gameObject.layer : 0;
         foreach (var surface in interaction._surfaces)
-            if (surface.attachedRigidbody == body && surface.enabled && !surface.isTrigger)
-                world.ZipLayers |= 1 << surface.gameObject.layer;
+        {
+            if (surface.attachedRigidbody != body || !surface.enabled || surface.isTrigger) continue;
+            world.ZipLayers |= 1 << surface.gameObject.layer;
+            // The native zip collider excludes Ground. Let physics boxes make
+            // contact even while the mover waits or briefly changes its layer.
+            surface.excludeLayers = (int)surface.excludeLayers & ~boxLayer;
+            surface.includeLayers = (int)surface.includeLayers | boxLayer;
+            // Carrying is explicit; friction must not give a landing box
+            // additional speed before it joins the mover's riders.
+            if (surface.friction > 0f) surface.sharedMaterial = SurfaceMaterial(surface);
+        }
         foreach (var box in world.PhysicsBoxes)
             if (box != null) box.Collider.includeLayers = (int)box.Collider.includeLayers | world.ZipLayers;
+        if (zip["control"] is JObject control)
+        {
+            interaction._boxStarts = false;
+            interaction.CarryBoxes = control["carryBoxes"]?.Value<bool>() != false;
+            interaction.PushBoxes = control["pushBoxes"]?.Value<bool>() != false;
+            interaction._motion = MapZipMotion.Attach(world, mover, interaction, zip, control);
+        }
+    }
+
+    private static PhysicsMaterial2D SurfaceMaterial(Collider2D surface)
+    {
+        var key = (bounce: surface.bounciness, combine: surface.bounceCombine);
+        if (SurfaceMaterials.TryGetValue(key, out var material) && material != null) return material;
+        material = new PhysicsMaterial2D("Recharge zip")
+        {
+            friction = 0f,
+            frictionCombine = PhysicsMaterialCombine2D.Mean,
+            bounciness = key.bounce,
+            bounceCombine = key.combine,
+        };
+        SurfaceMaterials[key] = material;
+        return material;
     }
 
     public static IEnumerator Wrap(IEnumerator motion, PlatformMover mover)
     {
         var interaction = mover.GetComponent<MapZipBoxes>();
+        if (interaction != null && interaction._motion != null) return interaction._motion.NativeStart(motion);
         return interaction != null ? interaction.Advance(motion) : motion;
     }
 
@@ -127,11 +166,15 @@ internal sealed class MapZipBoxes : MonoBehaviour
         return false;
     }
 
+    internal bool HasBoxOnTop() => _world.PhysicsBoxes.Exists(box => IsActive(box) && RidesPlatform(box));
+
     // Broad check in world space before casting any of the mover's individual tiles.
     // The footprint is stored relative to the mover so floating-origin shifts are harmless.
     private bool BoxesNearby(Vector2 delta)
     {
-        var position = transform.position;
+        // Collider bounds follow the physics pose, including when rendering
+        // interpolates the moving platform between fixed updates.
+        var position = (Vector3)_body.position;
         if (!_localBounds.HasValue)
         {
             Bounds? bounds = null;
@@ -165,6 +208,22 @@ internal sealed class MapZipBoxes : MonoBehaviour
         float width = Mathf.Min(bounds.max.x, support.max.x) - Mathf.Max(bounds.min.x, support.min.x);
         return box.Body.linearVelocity.y <= Contact && width > Contact
             && Mathf.Abs(bounds.min.y - support.max.y) <= Contact;
+    }
+
+    // Test the top face directly: a zip can move through terrain, including
+    // the floor a box is resting on. The terrain must not hide that contact.
+    private static float LiftTravel(Bounds surface, Bounds box, Vector2 delta)
+    {
+        if (delta.y <= MinTravel) return 0f;
+        float gap = box.min.y - surface.max.y;
+        if (gap > delta.y || (gap < -Contact && box.min.y < surface.center.y)) return 0f;
+        float time = Mathf.Clamp01(gap / delta.y);
+        float x = delta.x * time;
+        float width = Mathf.Min(surface.max.x + x, box.max.x) - Mathf.Max(surface.min.x + x, box.min.x);
+        if (width <= Contact) return 0f;
+        // A straight vertical lift can also clear a small existing overlap.
+        float overlap = Mathf.Abs(delta.x) <= MinTravel ? Mathf.Max(0f, -gap) : 0f;
+        return delta.magnitude * (1f - time) + overlap;
     }
 
     private bool AddTravel(MapPhysicsBox box, float distance)
@@ -214,14 +273,31 @@ internal sealed class MapZipBoxes : MonoBehaviour
         box.Collider.Cast(direction, filter, _hits, distance);
     }
 
-    private bool MoveBoxes(Vector2 delta)
+    internal bool MoveBoxes(Vector2 delta)
     {
         float distance = delta.magnitude;
         if (distance <= MinTravel || !BoxesNearby(delta)) return true;
         var direction = delta / distance;
         _travel.Clear();
+        _riders.Clear();
         foreach (var box in _world.PhysicsBoxes)
-            if (IsActive(box) && RidesPlatform(box)) AddTravel(box, distance);
+        {
+            if (!IsActive(box) || box.Body.linearVelocity.y > Contact) continue;
+            float travel = RidesPlatform(box) ? distance : 0f;
+            if (delta.y > MinTravel)
+            {
+                var bounds = box.Collider.bounds;
+                foreach (var surface in _surfaces)
+                {
+                    if (!surface.isActiveAndEnabled || surface.isTrigger || surface.attachedRigidbody != _body) continue;
+                    travel = Mathf.Max(travel, LiftTravel(surface.bounds, bounds, delta));
+                }
+            }
+            if (travel <= MinTravel) continue;
+            if (!CarryBoxes) return false;
+            _riders.Add(box);
+            AddTravel(box, travel);
+        }
         foreach (var surface in _surfaces)
         {
             if (!surface.isActiveAndEnabled || surface.isTrigger || surface.attachedRigidbody != _body) continue;
@@ -230,7 +306,11 @@ internal sealed class MapZipBoxes : MonoBehaviour
             foreach (var hit in _hits)
             {
                 var box = HitBox(hit);
-                if (box != null && Approaches(surface, hit, direction, box)) AddTravel(box, distance - hit.distance);
+                if (box != null && Approaches(surface, hit, direction, box))
+                {
+                    if (!_riders.Contains(box) && !PushBoxes && distance - hit.distance > MinTravel) return false;
+                    AddTravel(box, distance - hit.distance);
+                }
             }
         }
 
@@ -244,12 +324,21 @@ internal sealed class MapZipBoxes : MonoBehaviour
                 if (!_travel.TryGetValue(box, out float amount)) continue;
                 var bounds = box.Collider.bounds;
                 foreach (var other in _world.PhysicsBoxes)
-                    if (other != box && IsActive(other) && Rides(other, bounds)) changed |= AddTravel(other, amount);
+                {
+                    if (other == box || !IsActive(other) || !Rides(other, bounds)) continue;
+                    if (!CarryBoxes) return false;
+                    _riders.Add(other);
+                    changed |= AddTravel(other, amount);
+                }
                 CastBox(box, direction, amount);
                 foreach (var hit in _hits)
                 {
                     var other = HitBox(hit);
-                    if (other != null && Approaches(box.Collider, hit, direction, other)) changed |= AddTravel(other, amount - hit.distance);
+                    if (other != null && Approaches(box.Collider, hit, direction, other))
+                    {
+                        if (!_riders.Contains(other) && !PushBoxes && amount - hit.distance > MinTravel) return false;
+                        changed |= AddTravel(other, amount - hit.distance);
+                    }
                 }
             }
             if (!changed) break;
@@ -258,6 +347,7 @@ internal sealed class MapZipBoxes : MonoBehaviour
         foreach (var entry in _travel)
         {
             var box = entry.Key;
+            if (!box.CanMoveWithZip(direction * entry.Value)) return false;
             CastBox(box, direction, entry.Value);
             foreach (var hit in _hits)
             {
@@ -268,7 +358,8 @@ internal sealed class MapZipBoxes : MonoBehaviour
                 if (hit.distance + movingWithUs + MinTravel < entry.Value) return false;
             }
         }
-        foreach (var entry in _travel) entry.Key.Body.position += direction * entry.Value;
+        foreach (var entry in _travel)
+            entry.Key.MoveWithZip(direction * entry.Value, _riders.Contains(entry.Key));
         return true;
     }
 }

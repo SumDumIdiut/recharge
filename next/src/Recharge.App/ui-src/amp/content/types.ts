@@ -22,7 +22,10 @@ export interface Brush {
 export interface OptionDef {
   key: string;
   label: string;
-  type: 'number' | 'bool' | 'select' | 'text' | 'color';
+  type: 'number' | 'bool' | 'select' | 'text' | 'color' | 'button' | 'readout';
+  section?: string;
+  /** An option may also activate an editor tool after updating the value. */
+  tool?: string | ((value: unknown) => string | undefined);
   min?: number;
   max?: number;
   step?: number;

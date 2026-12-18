@@ -87,6 +87,10 @@ internal class MapGroupTrigger : MonoBehaviour
             case "hide": SetGroup(_ => false); break;
             case "toggle": SetGroup(go => !go.activeSelf); break;
             case "move": if (!_moved) MoveGroup(Offset); break;
+            case "startZip":
+                foreach (var go in MapGroups.Members(World, Group))
+                    foreach (var zip in go.GetComponentsInChildren<MapZipMotion>(true)) zip.Trigger();
+                break;
             case "swapBlocks": if (mv != null) mv.swapBlocks(); break;
             case "teleport": Teleport(mv); break;
             case "respawn": if (mv != null) mv.respawnPoint = Target + new Vector2(0f, 12f); break;

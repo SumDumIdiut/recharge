@@ -47,7 +47,7 @@ export class AmpEditor {
   // For overlay maps: the base-game level drawn dimmed behind the edits (null until loaded / non-overlay).
   private baseMap: AmpMap | null = null;
   private baseCache: ChunkCache | null = null;
-  private atlas: Atlas;
+  readonly atlas: Atlas;
   private frame = 0;
   private pressed = false;
   private panning: { x: number; y: number; camX: number; camY: number } | null = null;
@@ -202,9 +202,15 @@ export class AmpEditor {
 
   /** Several map edits as one undo step (an option that lives in other keys of the map, like a course's reward). */
   editMany(edits: Array<{ layer: string; key: string; value: unknown }>): void {
+    const sel = this.state.selection;
     this.history.begin();
     for (const e of edits) this.edit(e.layer, e.key, e.value);
     this.history.end();
+    if (sel && this.map.get(sel.layer, sel.key) === undefined) {
+      const target = edits.find(e => e.layer === sel.layer && e.value !== undefined);
+      this.state.selection = target ? { layer: target.layer, key: target.key } : null;
+      this.state.multi = [];
+    }
     this.redraw();
     this.onState();
   }

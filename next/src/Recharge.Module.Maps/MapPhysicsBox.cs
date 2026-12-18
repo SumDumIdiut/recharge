@@ -33,6 +33,8 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     private float _pushSpeed;
     private bool _dashLaunch;
     private float _launchForce;
+    private double _zipStep = double.NegativeInfinity;
+    private Vector2 _zipDelta;
 
     public static void Spawn(MapWorld world, JObject obj)
     {
@@ -43,6 +45,9 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         box.transform.SetParent(world.Root, false);
         box.transform.position = world.Point(obj);
         box.layer = ground.gameObject.layer;
+        // The movement controller treats this tag as a surface that refills
+        // all three abilities, including when its ground and wall probes hit.
+        if (obj["refreshAbilities"]?.Type == JTokenType.Boolean && obj["refreshAbilities"].Value<bool>()) box.tag = "Ground";
 
         var collider = box.AddComponent<BoxCollider2D>();
         var size = new Vector2(Dimension(obj["w"]), Dimension(obj["h"]));
@@ -111,6 +116,34 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         if (_launchedBy != null && !_launchedBy.dashActive) _launchedBy = null;
     }
 
+    // Two movers supporting the same box may ask for the same move. If they
+    // disagree, the second waits until the next physics step.
+    internal bool CanMoveWithZip(Vector2 delta) => _zipStep != Time.fixedTimeAsDouble
+        || (_zipDelta - delta).sqrMagnitude <= 0.000001f;
+
+    internal void MoveWithZip(Vector2 delta, bool riding)
+    {
+        if (_zipStep == Time.fixedTimeAsDouble) return;
+        _zipStep = Time.fixedTimeAsDouble;
+        _zipDelta = delta;
+        if (!riding)
+        {
+            _body.position += delta;
+            return;
+        }
+
+        // Move at the platform's speed during the same physics step. Moving
+        // the position ahead of the platform let its contact push us again.
+        // Keep any independent sideways motion (e.g. the player's walk push),
+        // and settle downward motion against the supporting surface.
+        float dt = Time.fixedDeltaTime;
+        var velocity = _body.linearVelocity;
+        velocity.y = Mathf.Max(0f, velocity.y);
+        velocity /= 1f + _body.linearDamping * dt;
+        _body.linearVelocity = velocity;
+        _body.MovePosition(_body.position + delta + velocity * dt);
+    }
+
     private void OnDestroy() => World?.PhysicsBoxes.Remove(this);
 
     private void OnCollisionEnter2D(Collision2D collision) => PushFromContact(collision);
@@ -123,6 +156,20 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         if (player == null || PlayerDead?.GetValue(player) is true) return;
         IgnorePlayerImpulse(playerCollider);
         var towardBox = _body.position - (Vector2)playerCollider.bounds.center;
+        if (gameObject.CompareTag("Ground"))
+        {
+            // A side contact can refill even if wall jumping is locked. The
+            // normal ground probe already handles standing on the box.
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                var normal = collision.GetContact(i).normal;
+                if (Mathf.Abs(normal.x) <= Mathf.Abs(normal.y)) continue;
+                player.wallJumpsLeft = player.maxWallJumps;
+                player.airJumpsLeft = player.maxAirJumps;
+                player.airDashesLeft = player.maxAirDashes;
+                break;
+            }
+        }
         if (player.dashActive)
         {
             if (!_dashLaunch || _launchedBy == player) return;

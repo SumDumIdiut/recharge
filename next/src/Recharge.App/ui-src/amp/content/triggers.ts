@@ -19,6 +19,7 @@ export interface TriggerKind { label: string; group: string; color: string; glyp
 
 /** The old editor's TRIGGER_KINDS, in its order. `hidden` kinds still load/save but aren't offered when placing. */
 export const TRIGGER_KINDS: Record<string, TriggerKind> = {
+  startZip: { glyph: '>', label: 'Start zip mover', group: 'Groups', color: '#41f88d', about: 'starts movers in the named group configured for trigger activation' },
   background: { glyph: '▦', label: 'Background', group: 'Level', color: '#c792ff', about: 'switches the background when the player walks in' },
   show: { glyph: '+', label: 'Show group', group: 'Groups', color: '#5fd4a0', about: 'turns a group on' },
   hide: { glyph: '−', label: 'Hide group', group: 'Groups', color: '#e0736a', about: 'turns a group off' },
@@ -41,7 +42,7 @@ export const TRIGGER_KINDS: Record<string, TriggerKind> = {
   // Legacy combined music+background trigger (now split into the Background and Music triggers). Kept so old maps still load and edit.
   media: { glyph: '♪', label: 'Music / background', group: 'Level', color: '#c792ff', about: 'switches them when the player walks in', hidden: true },
 };
-export const GROUP_KINDS = new Set(['show', 'hide', 'toggle', 'move']);
+export const GROUP_KINDS = new Set(['show', 'hide', 'toggle', 'move', 'startZip']);
 export const MARKER_KINDS = new Set(['teleport', 'respawn']);
 /** The game's tracks a media trigger can switch to. */
 export const GAME_TRACKS: Array<[string, string]> = [['Area1Track1', 'Area 1 - track 1'], ['Area1Track2', 'Area 1 - track 2'], ['Area2Track1', 'Area 2 - track 1'], ['Area2Track2', 'Area 2 - track 2'], ['TripBreaker', 'Trip breaker'], ['Overgrowth', 'Overgrowth']];

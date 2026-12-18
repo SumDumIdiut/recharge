@@ -1,11 +1,12 @@
 /** The editor's panels: tool palette, brush picker with real tile thumbnails, status bar, map rules. DOM only; they read and drive an AmpEditor. */
 import type { Atlas } from '../atlas.js';
 import { PAINTABLE, contentById } from '../content/index.js';
-import { drawMoverBody, norm as normMover, tileBounds } from '../content/mover.js';
+import { cycleSeconds, drawMoverBody, initialSeconds, norm as normMover, offsetAlong, progressAt, routePoints, tileBounds, type Mover } from '../content/mover.js';
 import type { Brush, OptionCtx, OptionDef } from '../content/types.js';
 import { THUMB_PATH, arrowTiles } from '../content/arrows.js';
 import { rotMatrix } from '../content/sink.js';
 import { parseKey } from '../core/types.js';
+import { layerIdOf } from '../core/layers.js';
 import { parseCourseKey } from '../content/coursedata.js';
 import type { AmpEditor } from '../editor.js';
 import { TOOLS, TOOL_GROUPS } from '../tools/index.js';
@@ -410,7 +411,17 @@ export function statusBar(editor: AmpEditor): Panel {
 
 // ---- properties: the options of the selected thing, or of the brush ----
 
-function control(def: OptionDef, onChange: (v: unknown) => void): { el: HTMLElement; input: HTMLInputElement | HTMLSelectElement; read(value: unknown, ctx?: OptionCtx): void } {
+function control(def: OptionDef, onChange: (v: unknown) => void): { el: HTMLElement; read(value: unknown, ctx?: OptionCtx): void } {
+  if (def.type === 'button') {
+    const el = h('button', { className: 'amp-wide', text: def.label, attrs: { type: 'button', title: def.hint || '' } });
+    el.addEventListener('click', () => onChange(true));
+    return { el, read() {} };
+  }
+  if (def.type === 'readout') {
+    const info = h('span');
+    const el = h('div', { className: 'amp-row amp-opt-row', title: def.hint || '' }, h('span', { className: 'amp-opt-label', text: def.label }), info);
+    return { el, read(value, ctx) { info.textContent = String(def.get(value, ctx) ?? ''); } };
+  }
   let input: HTMLInputElement | HTMLSelectElement;
   if (def.type === 'select') {
     const sel = h('select', { className: 'amp-text', attrs: { 'aria-label': def.label } });
@@ -425,7 +436,7 @@ function control(def: OptionDef, onChange: (v: unknown) => void): { el: HTMLElem
       if (def.max !== undefined) inp.max = String(def.max);
       inp.step = String(def.step ?? 1);
     }
-    inp.addEventListener(def.type === 'bool' ? 'change' : 'input', () => {
+    inp.addEventListener(def.type === 'bool' || def.edits ? 'change' : 'input', () => {
       if (def.type === 'bool') return onChange(inp.checked);
       if (def.type === 'number') {
         if (inp.value === '' || !Number.isFinite(+inp.value)) return;
@@ -438,7 +449,6 @@ function control(def: OptionDef, onChange: (v: unknown) => void): { el: HTMLElem
   const row = h('label', { className: 'amp-row amp-opt-row', title: def.hint || '' }, h('span', { className: 'amp-opt-label', text: def.label + (def.unit ? ' (' + def.unit + ')' : '') }), input);
   return {
     el: row,
-    input,
     read(value, ctx) {
       const v = def.get(value, ctx);
       if (document.activeElement === input) return;
@@ -477,15 +487,72 @@ export function propertiesPanel(editor: AmpEditor): Panel {
     editor.map.hiddenGroups = [...set];
     editor.onChange();
   });
-  el.append(title, hint, list, hiddenRow, del);
+  const previewCanvas = h('canvas', { className: 'amp-mover-preview' });
+  previewCanvas.width = 224; previewCanvas.height = 112;
+  const play = h('button', { className: 'amp-wide', text: 'Play', attrs: { type: 'button' } });
+  const restart = h('button', { className: 'amp-wide', text: 'Restart', attrs: { type: 'button' } });
+  const preview = h('div', {}, previewCanvas, h('div', { className: 'amp-row' }, play, restart));
+  preview.hidden = true;
+  let mover: Mover | null = null, elapsed = 0, playing = false, previous = 0, firstWait = 0, previewFrame = 0;
+  const resetPreview = (): void => {
+    elapsed = mover ? initialSeconds(mover) : 0;
+    firstWait = mover?.startProgress ? mover.pause : 0;
+    previous = 0;
+  };
+  const drawPreview = (): void => {
+    if (!mover) return;
+    const ctx = previewCanvas.getContext('2d')!, pts = routePoints(mover), b = tileBounds(mover);
+    const left = Math.min(...pts.map(p => p[0])) + b.minX, right = Math.max(...pts.map(p => p[0])) + b.maxX + 1;
+    const bottom = Math.min(...pts.map(p => p[1])) + b.minY, top = Math.max(...pts.map(p => p[1])) + b.maxY + 1;
+    const scale = Math.min((previewCanvas.width - 12) / Math.max(1, right - left), (previewCanvas.height - 12) / Math.max(1, top - bottom), 28);
+    const ox = (previewCanvas.width - (right - left) * scale) / 2 - left * scale;
+    const oy = (previewCanvas.height - (top - bottom) * scale) / 2 + top * scale;
+    ctx.fillStyle = '#1b1d20'; ctx.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+    ctx.beginPath(); ctx.strokeStyle = '#777'; ctx.lineWidth = 2;
+    pts.forEach(([x, y], i) => { if (i) ctx.lineTo(ox + (x + 0.5) * scale, oy - (y + 0.5) * scale); else ctx.moveTo(ox + (x + 0.5) * scale, oy - (y + 0.5) * scale); });
+    ctx.stroke();
+    const [x, y] = offsetAlong(mover, progressAt(mover, elapsed));
+    drawMoverBody({ ctx, atlas: editor.atlas }, ox + (x + b.minX) * scale, oy - (y + b.maxY + 1) * scale, mover, scale, 1);
+  };
+  const tick = (now: number): void => {
+    if (!playing || !preview.isConnected || !mover || preview.hidden) { playing = false; play.textContent = 'Play'; return; }
+    if (previous) {
+      const dt = Math.min(0.1, (now - previous) / 1000);
+      if (firstWait > 0) firstWait = Math.max(0, firstWait - dt);
+      else elapsed += dt;
+    }
+    previous = now;
+    const cycle = Math.max(0.05, cycleSeconds(mover));
+    if (mover.motion === 'oneway' && elapsed >= cycle) { elapsed = cycle; playing = false; play.textContent = 'Play'; }
+    else if (elapsed >= cycle) elapsed %= cycle;
+    drawPreview();
+    if (playing) previewFrame = requestAnimationFrame(tick);
+  };
+  play.addEventListener('click', () => {
+    playing = !playing; previous = 0; play.textContent = playing ? 'Pause' : 'Play';
+    if (playing) {
+      if (mover?.motion === 'oneway' && elapsed >= cycleSeconds(mover)) resetPreview();
+      previewFrame = requestAnimationFrame(tick);
+    } else cancelAnimationFrame(previewFrame);
+  });
+  restart.addEventListener('click', () => { resetPreview(); drawPreview(); });
+  el.append(title, hint, preview, list, hiddenRow, del);
   let sig = '';
   let controls: Array<{ def: OptionDef; read(v: unknown, ctx?: OptionCtx): void }> = [];
+  const expanded = new Map<string, boolean>();
   return {
     el,
     refresh() {
       const sel = editor.selected();
       const content = sel ? sel.content : contentById(editor.state.content);
       const value = sel ? sel.value : editor.state.draft;
+      const nextMover = content?.id === 'movers' ? normMover(value) : null;
+      if (JSON.stringify(nextMover) !== JSON.stringify(mover)) {
+        mover = nextMover;
+        if (!playing) resetPreview();
+        drawPreview();
+      }
+      preview.hidden = !mover;
       const ctx: OptionCtx = sel ? { map: editor.map, layer: sel.layer, key: sel.key } : { map: editor.map };
       const hit = content?.brushOf(value);
       const defs = content ? content.options(value, ctx) : [];
@@ -496,6 +563,7 @@ export function propertiesPanel(editor: AmpEditor): Panel {
       if (next !== sig) {
         sig = next;
         list.textContent = '';
+        const sections = new Map<string, HTMLElement>();
         controls = defs.map((def) => {
           const c = control(def, (v) => {
             const cur = editor.selected();
@@ -504,8 +572,26 @@ export function propertiesPanel(editor: AmpEditor): Panel {
             if (def.edits && cur) { editor.editMany(def.edits(base, v, cx)); return; }
             const updated = def.set(base, v, cx);
             if (cur) editor.editSelection(updated); else editor.setDraft(updated);
+            const tool = typeof def.tool === 'function' ? def.tool(v) : def.tool;
+            if (tool) {
+              if (cur) editor.setLayer(layerIdOf(cur.layer));
+              editor.setTool(tool);
+            }
           });
-          list.appendChild(c.el);
+          let parent: HTMLElement = list;
+          if (def.section) {
+            if (!sections.has(def.section)) {
+              const details = h('details', { className: 'amp-option-section' });
+              const body = h('div', { className: 'amp-options' });
+              details.open = expanded.get(def.section) ?? (def.section !== 'Advanced');
+              details.addEventListener('toggle', () => expanded.set(def.section!, details.open));
+              details.append(h('summary', { text: def.section }), body);
+              list.appendChild(details);
+              sections.set(def.section, body);
+            }
+            parent = sections.get(def.section)!;
+          }
+          parent.appendChild(c.el);
           return { def, read: c.read };
         });
       }

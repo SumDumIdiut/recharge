@@ -125,8 +125,20 @@ export class Playtest {
   markDirty(): void { this.worldDirty = true; }
 
   /** Back to the spawn. `clearTrail` also wipes the path. */
-  reset(clearTrail = false): void {
+  reset(clearTrail = false, died = false): void {
+    const old = this.state;
     this.state = startState(this.spawn.x, this.spawn.y, this.physics);
+    if (!clearTrail) {
+      const platforms = this.world.platforms ?? [];
+      const keep = (i: number) => platforms[i].motion && !(died ? platforms[i].resetDeath : platforms[i].resetCourse);
+      this.state.mt = platforms.map((p, i) => keep(i) ? old.mt?.[i] ?? p.initial ?? 0 : p.initial ?? 0);
+      this.state.moverDirection = platforms.map((_p, i) => keep(i) ? old.moverDirection?.[i] ?? 1 : 1);
+      this.state.moverActive = platforms.map((_p, i) => keep(i) && old.moverActive?.[i] === true || false);
+      this.state.moverFinished = platforms.map((_p, i) => keep(i) && old.moverFinished?.[i] === true || false);
+      this.state.moverReverseWait = platforms.map((_p, i) => keep(i) ? old.moverReverseWait?.[i] ?? 0 : 0);
+      this.state.moverInitialWait = platforms.map((p, i) => keep(i) ? old.moverInitialWait?.[i] ?? p.initialWait ?? 0 : p.initialWait ?? 0);
+      this.state.moverUsedZones = old.moverUsedZones;
+    }
     this.finished = null;
     if (clearTrail) { this.trail.clear(); this.deaths = 0; }
   }
@@ -167,13 +179,13 @@ export class Playtest {
     if (this.state.won) return;
     this.state = step(this.state, input, this.world, this.physics);
     this.trail.add(this.state.x, this.state.y, stateTag(this.state));
-    if (this.state.dead) { this.trail.die(this.state.x, this.state.y); this.deaths++; this.reset(false); }
+    if (this.state.dead) { this.trail.die(this.state.x, this.state.y); this.deaths++; this.reset(false, true); }
     else if (this.state.won && this.finished === null) this.finished = this.state.f;
   }
 
   /** The moving platforms where they are right now: one entry per mover (a body + its tile boxes). */
   platformsAt(): Array<{ boxes: Box[]; look: unknown }> {
-    return (this.world.platforms ?? []).map((p, i) => ({ boxes: p.boxAt(this.state.mt?.[i] || 0), look: p.look }));
+    return (this.world.platforms ?? []).map((p, i) => ({ boxes: p.boxAt(this.state.mt?.[i] ?? p.initial ?? 0), look: p.look }));
   }
 
   draw(ctx: CanvasRenderingContext2D, cam: Camera, atlas?: Atlas): void {
@@ -217,7 +229,8 @@ export class Playtest {
     ctx.fillStyle = '#f9ffe4';
     const t = ((this.finished ?? this.state.f) / 60).toFixed(2);
     const label = this.finished !== null ? 'FINISHED ' : this.running ? 'PLAYTEST ' : 'PAUSED ';
-    ctx.fillText(label + t + 's   deaths ' + this.deaths + '   air jumps ' + this.state.airJumps + '   dashes ' + this.state.airDashes, 22, cam.height - 48);
+    const wallJumps = (this.state.wallOn ?? this.physics.wallJumpUnlocked) ? this.state.wallJumps : 0;
+    ctx.fillText(label + t + 's   deaths ' + this.deaths + '   air jumps ' + this.state.airJumps + '   wall jumps ' + wallJumps + '   dashes ' + this.state.airDashes, 22, cam.height - 48);
     ctx.fillStyle = 'rgba(249,255,228,0.65)';
     ctx.fillText('Arrows/WASD move · Space/Z jump · Shift/X dash · T pause · R reset · C clear trail · F follow · Esc stop', 22, cam.height - 28);
     ctx.fillText('physics: ' + (Object.values(CONFIDENCE).includes('uncalibrated') ? 'approximate (uncalibrated)' : 'calibrated') + '; abilities from the map rules', 22, cam.height - 14);

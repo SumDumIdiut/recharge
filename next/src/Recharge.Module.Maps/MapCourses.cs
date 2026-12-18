@@ -67,6 +67,14 @@ internal static class MapCourses
             w.OnUnload(() => { if (gate != null) gate.Release(); });
         }
         MapUpgradeBox.RestoreLinkedCourseEffects();
+        foreach (var course in byId.Values)
+        {
+            if (course == null) continue;
+            foreach (var gate in course.GetComponentsInChildren<startGate>(true))
+                gate.gameObject.AddComponent<MapZipCourseReset>().World = w;
+            foreach (var gate in course.GetComponentsInChildren<MapResetGuard>(true))
+                gate.gameObject.AddComponent<MapZipCourseReset>().World = w;
+        }
         foreach (var pair in byId)
             if (pair.Value != null)
                 MapCloneVisibility.LogCourse(pair.Value.courseNumber + (string.IsNullOrEmpty(pair.Key) ? "" : " (" + pair.Key + ")"), pair.Value.GetComponentInChildren<clonesScript>(true));

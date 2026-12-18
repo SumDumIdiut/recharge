@@ -1,112 +1,123 @@
-/** The zip path tool: the one zip mover can be drawn. Press on a route's end (or anywhere fresh) and drag across
- * cells to shape the ride, curves and custom shapes included; a straight zip keeps all its options and just grows a route. */
-import { MOVERS, tileMoverAt, type Mover, type PathPt } from '../content/mover.js';
-import { cellKey, parseKey, type Cell } from '../core/types.js';
+﻿/** Draw a straight leg, move any waypoint, or Shift-drag the end to add another leg. */
+import { MOVERS, norm, segmentDistance, tileMoverAt, withRoute, type Mover, type PathPt } from '../content/mover.js';
+import { CELL, cellKey, parseKey, type Cell } from '../core/types.js';
+import { contentLayerOf, layerIdOf } from '../core/layers.js';
 import { COLORS_ARROW, outlineDot } from '../render.js';
-import type { Tool, ToolApi } from './types.js';
-import { extendCellsPath } from './pathTrace.js';
+import type { PointerInfo, Tool, ToolApi } from './types.js';
 
-let cur: { dl: string; key: string; fresh: boolean } | null = null;
+let drag: { dl: string; key: string; original: Mover; path: PathPt[]; index: number; fresh: boolean; changed?: boolean } | null = null;
+const points = (m: Mover): PathPt[] => m.path && m.path.length >= 2 ? m.path.map(([x, y]) => [x, y]) : [[0, 0], [m.dx, m.dy]];
 
-/** Ways a drag can continue an existing drawn mover: the end of its route, or the key cell itself. */
-function hitRoute(api: ToolApi, dl: string, g: Cell): { key: string; m: Mover } | null {
-  const data = api.map.layers[dl];
-  if (!data) return null;
-  for (const [key, v] of data) {
-    const m = v as Mover;
-    if (typeof m !== 'object' || !Array.isArray(m.path) || m.path.length < 1) continue;
-    if (key === cellKey(g.x, g.y)) return { key, m };
-    const o = parseKey(key);
-    const last = m.path[m.path.length - 1];
-    if (o.x + last[0] === g.x && o.y + last[1] === g.y) return { key, m };
-  }
-  return null;
-}
-
-function down(api: ToolApi, p: { cell: Cell }): void {
+function down(api: ToolApi, p: PointerInfo): void {
   const dl = api.layerFor(MOVERS);
-  cur = null;
   if (!dl) return;
-  api.beginStroke();
-  const g = p.cell, data = api.map.layer(dl);
-  // continuing: press on a drawn mover (its end, its anchor, or anywhere on it) to add route after it
-  const hit = hitRoute(api, dl, g);
-  if (hit) { cur = { dl, key: hit.key, fresh: false }; api.redraw(); return; }
-  // a straight (not yet drawn) zip pressed anywhere on its platform: it keeps everything and starts a clean
-  // route from its anchor - the drag traces the whole ride, so a drag back through it reshapes instead of doubling
-  const tile = tileMoverAt(api.map, dl, g.x, g.y);
-  if (tile) {
-    api.edit(dl, tile.key, { ...tile.mover, path: [[0, 0]], smooth: tile.mover.smooth ?? false });
-    cur = { dl, key: tile.key, fresh: false };
-    api.redraw();
+  drag = null;
+  const g = p.cell;
+  const selected = api.state.selection;
+  const data = [...api.map.layer(dl)];
+  // Prefer the selected mover when several tracks overlap.
+  data.sort(([a], [b]) => Number(b === selected?.key) - Number(a === selected?.key));
+  for (const [key, value] of data) {
+    const m = norm(value), path = points(m), o = parseKey(key);
+    const index = path.findIndex(([x, y], i) => i > 0 && o.x + x === g.x && o.y + y === g.y);
+    if (index < 0) continue;
+    api.select({ layer: dl, key });
+    if (p.ctrl && path.length <= 2) return;
+    api.beginStroke();
+    if (p.ctrl && path.length > 2) {
+      path.splice(index, 1);
+      api.edit(dl, key, withRoute(m, path));
+      api.endStroke();
+      api.redraw();
+      return;
+    }
+    const append = p.shift && index === path.length - 1;
+    if (append) path.push([...path[index]]);
+    drag = { dl, key, original: m, path, index: append ? path.length - 1 : index, fresh: false };
     return;
   }
-  // nothing under the press: a fresh mover from the draft, its route growing with the drag.
-  // Default to straight corners (the common case - a rectangular / L-shaped track); the Curve option opts into a smooth curve.
-  const base = (api.state.draft && typeof api.state.draft === 'object' ? api.state.draft : {}) as Partial<Mover>;
-  api.edit(dl, cellKey(g.x, g.y), { ...base, dx: 0, dy: 0, path: [[0, 0]], smooth: false });
-  cur = { dl, key: cellKey(g.x, g.y), fresh: true };
-  api.redraw();
+  if (p.ctrl) return;
+  const tile = tileMoverAt(api.map, dl, g.x, g.y);
+  if (tile) {
+    api.select({ layer: dl, key: tile.key });
+    api.beginStroke();
+    drag = { dl, key: tile.key, original: tile.mover, path: points(tile.mover), index: 1, fresh: false };
+    return;
+  }
+  // Insert a checkpoint along the selected track, or append one to its end.
+  if (selected?.layer === dl) {
+    const v = api.map.get(dl, selected.key);
+    if (v !== undefined) {
+      const m = norm(v), path = points(m), o = parseKey(selected.key), pt: PathPt = [g.x - o.x, g.y - o.y];
+      let index = path.findIndex((b, i) => i > 0 && segmentDistance(pt, path[i - 1], b) <= 0.5);
+      if (index < 0 && m.path && m.path.length >= 2) index = path.length;
+      if (index >= 0) {
+        path.splice(index, 0, pt);
+        api.beginStroke();
+        drag = { dl, key: selected.key, original: m, path, index, fresh: false, changed: true };
+        api.edit(dl, selected.key, withRoute(m, path));
+        api.redraw();
+        return;
+      }
+    }
+  }
+  const key = cellKey(g.x, g.y), m = norm(api.state.draft);
+  api.beginStroke();
+  drag = { dl, key, original: m, path: [[0, 0], [0, 0]], index: 1, fresh: true };
+  api.edit(dl, key, withRoute(m, drag.path));
+  api.select({ layer: dl, key });
 }
 
-function move(api: ToolApi, p: { cell: Cell }, pressed: boolean): void {
-  if (!pressed || !cur) return;
-  const m = api.map.get(cur.dl, cur.key) as Mover | undefined;
-  const pts = m?.path && m.path.length >= 1 ? [...m.path] : null;
-  if (!m || !pts) return;
-  // the route is stored relative to the anchor, so the dragged editor cell has to come back relative to it
-  const anchor = parseKey(cur.key);
-  if (!extendCellsPath(pts, { x: p.cell.x - anchor.x, y: p.cell.y - anchor.y })) return;
-  const last = pts[pts.length - 1];
-  // dx/dy mirror the route's end, so straight fallbacks (and older loaders) still know where it goes
-  api.edit(cur.dl, cur.key, { ...m, dx: last[0], dy: last[1], path: pts });
+function move(api: ToolApi, p: PointerInfo, pressed: boolean): void {
+  if (!pressed || !drag) return;
+  const o = parseKey(drag.key), path = drag.path.slice();
+  if (path[drag.index][0] === p.cell.x - o.x && path[drag.index][1] === p.cell.y - o.y) return;
+  path[drag.index] = [p.cell.x - o.x, p.cell.y - o.y];
+  api.edit(drag.dl, drag.key, withRoute(drag.original, path));
+  drag.path = path;
+  drag.changed = true;
   api.redraw();
 }
 
 function up(api: ToolApi): void {
-  if (!cur) return;
-  const m = api.map.get(cur.dl, cur.key) as Mover | undefined;
-  const pts = m?.path || [];
-  if (pts.length >= 3) {
-    // a shaped ride: whatever the drag traced, and the smooth/corner choice already on the mover
-  } else if (pts.length === 2) {
-    // one straight stretch: it stays a plain mover going from here to there
-    api.edit(cur.dl, cur.key, { ...m, dx: pts[1][0], dy: pts[1][1], path: undefined, smooth: undefined });
-  } else if (cur.fresh) {
-    api.edit(cur.dl, cur.key, undefined); // a route of nowhere is nothing
-  } else {
-    api.edit(cur.dl, cur.key, { ...m, path: undefined, smooth: undefined }); // an existing zip left as it was
+  if (!drag) return;
+  const path = drag.path.filter(([x, y], i, a) => i === 0 || x !== a[i - 1][0] || y !== a[i - 1][1]);
+  if (path.length < 2) {
+    api.edit(drag.dl, drag.key, drag.fresh ? undefined : drag.original);
+    if (drag.fresh) api.select(null);
   }
-  cur = null;
+  else if (drag.changed) api.edit(drag.dl, drag.key, withRoute(drag.original, path));
+  drag = null;
   api.endStroke();
   api.redraw();
 }
 
 function overlay(api: ToolApi, ctx: CanvasRenderingContext2D, hover: Cell | null): void {
-  const cam = api.camera;
-  const dl = api.layerFor(MOVERS) ?? MOVERS;
+  const cam = api.camera, dl = api.layerFor(MOVERS);
+  if (!dl) return;
+  for (const [key, v] of api.map.layers[dl] ?? []) {
+    const o = parseKey(key), m = norm(v), path = points(m);
+    for (let i = 0; i < path.length; i++) {
+      const [x, y] = path[i];
+      const [sx, sy] = cam.toScreen((o.x + x + 0.5) * CELL, (o.y + y + 0.5) * CELL);
+      const selected = api.state.selection?.key === key && api.state.selection.layer === dl;
+      outlineDot(ctx, sx, sy, selected ? 6 : 4, i === 0 ? COLORS_ARROW.start : i === path.length - 1 ? COLORS_ARROW.end : '#ff9a3c');
+    }
+  }
   if (!hover) return;
-  const [sx, sy] = cam.toScreen(hover.x * 32, (hover.y + 1) * 32), px = 32 * cam.zoom;
+  const [sx, sy] = cam.toScreen(hover.x * CELL, (hover.y + 1) * CELL), px = CELL * cam.zoom;
   ctx.strokeStyle = '#ff9a3c';
   ctx.lineWidth = 2;
   ctx.strokeRect(sx, sy, px, px);
-  const drawn: Array<{ o: Cell; m: Mover }> = [];
-  for (const [key, v] of api.map.layers[dl] ?? []) {
-    const m = v as Mover;
-    if (typeof m !== 'object' || !Array.isArray(m.path) || m.path.length < 3) continue;
-    drawn.push({ o: parseKey(key), m });
-  }
-  const dot = (x: number, y: number, r: number, fill: string): void => outlineDot(ctx, x, y, r * Math.max(0.6, Math.min(1.4, cam.zoom)), fill);
-  for (const { o, m } of drawn) {
-    const pts = m.path!;
-    const [ex, ey] = cam.toScreen((o.x + pts[pts.length - 1][0]) * 32 + 16, (o.y + pts[pts.length - 1][1]) * 32 + 16);
-    dot(ex, ey, 6, COLORS_ARROW.end);
-  }
 }
 
 export const zipPathTool: Tool = {
   id: 'zippath', label: 'Zip path', hotkey: 'C', cursor: 'crosshair',
-  hint: 'Drag across cells to draw a zip mover\'s route - curves and custom shapes included. Press the end of a route to keep drawing; a straight zip keeps its options and just grows a route.',
-  activate(api) { api.setBrush(MOVERS, 'zip'); },
+  hint: 'Drag to create a route. With a checkpoint path selected, click empty space to append a checkpoint or click the track to insert one. Drag checkpoints to move them; Ctrl-click to remove them.',
+  activate(api) {
+    const sel = api.state.selection;
+    if (sel && contentLayerOf(sel.layer) === MOVERS) api.setLayer(layerIdOf(sel.layer));
+    if (api.state.content !== MOVERS) api.setBrush(MOVERS, 'zip');
+  },
   down, move, up, overlay,
 };
