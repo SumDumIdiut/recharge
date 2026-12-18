@@ -55,10 +55,12 @@ namespace Recharge.App.Library
             {
                 Directory.CreateDirectory(tmp);
                 using (var zip = FolderStore.OpenZip(new MemoryStream(package, false))) ExtractSafely(zip, tmp);
-                if (!File.Exists(Path.Combine(tmp, "map.json"))) throw new InvalidOperationException("the package has no map.json");
-                File.WriteAllText(Path.Combine(tmp, "hub.json"), HubJson(hubId, name, revision, updatedAt));
+                string root = ContentRoot(tmp);
+                if (!File.Exists(Path.Combine(root, "map.json"))) throw new InvalidOperationException("the package has no map.json");
+                File.WriteAllText(Path.Combine(root, "hub.json"), HubJson(hubId, name, revision, updatedAt));
                 if (Directory.Exists(target)) result.BackedUp = FolderStore.Backup(target, _backupDir, _now);
-                Directory.Move(tmp, target);
+                Directory.Move(root, target);
+                if (root != tmp) TryDelete(tmp);
             }
             catch
             {
@@ -109,6 +111,20 @@ namespace Recharge.App.Library
         }
 
         public static void ExtractSafely(ZipArchive zip, string root) => FolderStore.ExtractSafely(zip, root);
+
+        /// <summary>The folder inside the extracted package that holds map.json. Normally that's the package root, but some
+        /// packages are zipped with a single wrapper folder (so map.json sits one level down, as "crystalize/map.json"):
+        /// when the root holds nothing but that one folder and map.json is in it, the wrapper is the content root. Anything
+        /// else (map.json at the root, or extra files beside the wrapper) returns the root unchanged, so the caller's
+        /// "no map.json" check still rejects a genuinely malformed package.</summary>
+        private static string ContentRoot(string extracted)
+        {
+            if (File.Exists(Path.Combine(extracted, "map.json"))) return extracted;
+            string[] entries = Directory.GetFileSystemEntries(extracted);
+            if (entries.Length == 1 && Directory.Exists(entries[0]) && File.Exists(Path.Combine(entries[0], "map.json")))
+                return entries[0];
+            return extracted;
+        }
 
         private static string? HubIdOf(string folder)
         {
