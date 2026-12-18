@@ -49,6 +49,7 @@ internal class MapWorld
     public readonly List<(GameObject go, JObject cfg)> Teleports = new List<(GameObject, JObject)>();
     public readonly Dictionary<string, Sprite> CustomImages = new Dictionary<string, Sprite>();
     public readonly List<MapPhysicsBox> PhysicsBoxes = new List<MapPhysicsBox>();
+    public double BoxPlayerContactStep = double.NegativeInfinity;
     public readonly List<MapZipMotion> ZipMotions = new List<MapZipMotion>();
     public Movement ZipPlayer;
     public int ZipLayers;
@@ -373,10 +374,14 @@ internal class MapWorld
         return go.transform;
     }
 
-    // Custom maps give some tiles as cells of the editor's 32 grid (cell 0 at
-    // the map origin); everything else as a position.
+    // Amplifier's tile runs and individual tile objects use the same cell
+    // indices. Converting the latter through the map origin can shift them
+    // onto an adjacent cell of the copied grid. Older position-based maps
+    // retain their original world-to-cell conversion.
     public Vector3Int CellOf(Tilemap tilemap, JObject obj)
     {
+        if (Def.TileLayers != null && obj["cellX"] != null)
+            return new Vector3Int(obj["cellX"].Value<int>(), obj["cellY"]?.Value<int>() ?? 0, 0);
         if (Overlay || obj["cellX"] == null) return tilemap.WorldToCell(Point(obj));
         var size = RealAssetPalette.GroundCellSize;
         var centre = LevelPoint((obj["cellX"].Value<int>() + 0.5f) * size.x, ((obj["cellY"]?.Value<int>() ?? 0) + 0.5f) * size.y);

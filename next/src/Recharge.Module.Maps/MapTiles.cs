@@ -45,16 +45,21 @@ internal static class MapTiles
             // A tile's own sprite with single pixels replaced by pixels of other tiles' sprites: [x, y, tile, sx, sy] in the
             // sprite's own units, y down. An inside corner joins the two edges beside it this way.
             Texture2D drawn = null;
-            try { drawn = WithPixels(tilemapName, reference.sprite, pixels); }
+            try { drawn = WithPixels(tilemapName, from["ref"]?.Value<string>(), reference.sprite, pixels); }
             catch (Exception e) { Debug.LogWarning("[RechargeMaps] tile " + name + ": replacing its pixels failed: " + e.Message); }
             if (drawn == null)
             {
                 Debug.LogWarning("[Navigator] tile " + name + " fell back to its base tile (pixel replacement failed)");
-                return RealAssetPalette.GetTileByName(tilemapName, from["base"]?.Value<string>() ?? from["ref"]?.Value<string>());
+                // Keep synthetic corners solid even if their art cannot be rebuilt.
+                sprite = reference.sprite;
             }
-            var sz = reference.sprite.rect.size;
-            pivot = new Vector2(reference.sprite.pivot.x / sz.x, reference.sprite.pivot.y / sz.y);
-            sprite = Sprite.Create(drawn, new Rect(0, 0, drawn.width, drawn.height), pivot, reference.sprite.pixelsPerUnit);
+            else
+            {
+                var sz = reference.sprite.rect.size;
+                pivot = new Vector2(reference.sprite.pivot.x / sz.x, reference.sprite.pivot.y / sz.y);
+                sprite = Sprite.Create(drawn, new Rect(0, 0, drawn.width, drawn.height), pivot,
+                    reference.sprite.pixelsPerUnit * drawn.width / sz.x, 0, SpriteMeshType.FullRect);
+            }
         }
         else if (quarters != null && quarters.Count == 4)
         {
@@ -133,10 +138,12 @@ internal static class MapTiles
         return parts.Count > 0 ? ComposeTexture(w, h, parts) : null;
     }
 
-    // A sprite's pixels as a w x h buffer, bottom row first; null for a packed sprite that is not a plain rectangle.
+    // A sprite's pixels as a w x h buffer, bottom row first. Tight or rotated
+    // atlas sprites have to be reconstructed using their mesh and UVs.
     private static Color32[] SpritePixels(Sprite sp, int w, int h)
     {
-        if (sp.packed && (sp.packingMode != SpritePackingMode.Rectangle || sp.packingRotation != SpritePackingRotation.None)) return null;
+        if (sp.packed && (sp.packingMode != SpritePackingMode.Rectangle || sp.packingRotation != SpritePackingRotation.None))
+            return PackedSpritePixels(sp, w, h);
         var buf = new Color32[w * h];
         var tr = sp.textureRect;
         var off = sp.textureRectOffset;
@@ -150,10 +157,81 @@ internal static class MapTiles
         return buf;
     }
 
-    private static Texture2D WithPixels(string tilemapName, Sprite basis, JArray pixels)
+    private static Color32[] PackedSpritePixels(Sprite sp, int w, int h)
     {
-        int w = Mathf.RoundToInt(basis.rect.width), h = Mathf.RoundToInt(basis.rect.height);
-        var outPx = SpritePixels(basis, w, h);
+        var vertices = sp.vertices;
+        var uv = sp.uv;
+        var triangles = sp.triangles;
+        if (vertices.Length == 0 || uv.Length != vertices.Length || triangles.Length == 0) return null;
+        var texture = sp.texture;
+        int tw = texture.width, th = texture.height;
+        int left = Mathf.Clamp(Mathf.FloorToInt(uv.Min(p => p.x) * tw), 0, tw - 1);
+        int bottom = Mathf.Clamp(Mathf.FloorToInt(uv.Min(p => p.y) * th), 0, th - 1);
+        int right = Mathf.Clamp(Mathf.CeilToInt(uv.Max(p => p.x) * tw), left + 1, tw);
+        int top = Mathf.Clamp(Mathf.CeilToInt(uv.Max(p => p.y) * th), bottom + 1, th);
+        var rect = new RectInt(left, bottom, right - left, top - bottom);
+        var pixels = ReadRect(texture, rect);
+        // The vertices are in sprite-local units; recover the original sprite
+        // pixel coordinates before sampling the actual packed atlas pixels.
+        for (int i = 0; i < vertices.Length; i++)
+            vertices[i] = vertices[i] * sp.pixelsPerUnit + sp.pivot;
+        return RasterizeSprite(vertices, uv, triangles, pixels, rect, tw, th, w, h);
+    }
+
+    private static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+
+    // Reconstruct packed art without assuming that sprite.textureRect exists
+    // or that the atlas kept the sprite's original orientation.
+    private static Color32[] RasterizeSprite(Vector2[] vertices, Vector2[] uv, ushort[] triangles,
+        Color32[] atlas, RectInt rect, int textureWidth, int textureHeight, int w, int h)
+    {
+        var result = new Color32[w * h];
+        for (int i = 0; i + 2 < triangles.Length; i += 3)
+        {
+            int ia = triangles[i], ib = triangles[i + 1], ic = triangles[i + 2];
+            var a = vertices[ia]; var b = vertices[ib]; var c = vertices[ic];
+            var ab = b - a; var ac = c - a;
+            float area = Cross(ab, ac);
+            if (Mathf.Abs(area) < 0.00001f) continue;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.x, Mathf.Min(b.x, c.x))));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.y, Mathf.Min(b.y, c.y))));
+            int x1 = Mathf.Min(w, Mathf.CeilToInt(Mathf.Max(a.x, Mathf.Max(b.x, c.x))));
+            int y1 = Mathf.Min(h, Mathf.CeilToInt(Mathf.Max(a.y, Mathf.Max(b.y, c.y))));
+            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++)
+            {
+                var p = new Vector2(x + 0.5f, y + 0.5f) - a;
+                float v = Cross(p, ac) / area, z = Cross(ab, p) / area;
+                float u = 1f - v - z;
+                if (u < -0.00001f || v < -0.00001f || z < -0.00001f) continue;
+                var coord = uv[ia] * u + uv[ib] * v + uv[ic] * z;
+                int sx = Mathf.Clamp(Mathf.FloorToInt(coord.x * textureWidth) - rect.x, 0, rect.width - 1);
+                int sy = Mathf.Clamp(Mathf.FloorToInt(coord.y * textureHeight) - rect.y, 0, rect.height - 1);
+                result[y * w + x] = atlas[sy * rect.width + sx];
+            }
+        }
+        return result;
+    }
+
+    // Canvas draws connector pixels over the existing tile. In particular a
+    // transparent edge pixel must never erase the solid centre beneath it.
+    private static Color32 OverPixel(Color32 dst, Color32 src)
+    {
+        if (src.a == 0) return dst;
+        if (src.a == 255 || dst.a == 0) return src;
+        float a = src.a / 255f, b = dst.a / 255f * (1f - a), alpha = a + b;
+        return new Color32((byte)Mathf.RoundToInt((src.r * a + dst.r * b) / alpha),
+            (byte)Mathf.RoundToInt((src.g * a + dst.g * b) / alpha),
+            (byte)Mathf.RoundToInt((src.b * a + dst.b * b) / alpha), (byte)Mathf.RoundToInt(alpha * 255f));
+    }
+
+    private static Texture2D WithPixels(string tilemapName, string baseName, Sprite basis, JArray pixels)
+    {
+        var outPx = MapTileAtlas.Pixels(baseName, out int w, out int h);
+        if (outPx == null)
+        {
+            w = Mathf.RoundToInt(basis.rect.width); h = Mathf.RoundToInt(basis.rect.height);
+            outPx = SpritePixels(basis, w, h);
+        }
         if (outPx == null) return null;
         var cache = new Dictionary<string, Color32[]>();
         foreach (var p in pixels)
@@ -161,13 +239,19 @@ internal static class MapTiles
             var name = p[2].Value<string>();
             if (!cache.TryGetValue(name, out var src))
             {
-                var sp = (RealAssetPalette.GetTileByName(tilemapName, name) as Tile)?.sprite;
-                cache[name] = src = sp != null ? SpritePixels(sp, w, h) : null;
+                src = MapTileAtlas.Pixels(name, out int sw, out int sh);
+                if (src == null || sw != w || sh != h)
+                {
+                    var sp = (RealAssetPalette.GetTileByName(tilemapName, name) as Tile)?.sprite;
+                    src = sp != null ? SpritePixels(sp, w, h) : null;
+                }
+                cache[name] = src;
             }
             if (src == null) continue;
             int x = p[0].Value<int>(), y = p[1].Value<int>(), sx = p[3].Value<int>(), sy = p[4].Value<int>();
             if (x < 0 || x >= w || y < 0 || y >= h || sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
-            outPx[(h - 1 - y) * w + x] = src[(h - 1 - sy) * w + sx];
+            int index = (h - 1 - y) * w + x;
+            outPx[index] = OverPixel(outPx[index], src[(h - 1 - sy) * w + sx]);
         }
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
         tex.SetPixels32(outPx);

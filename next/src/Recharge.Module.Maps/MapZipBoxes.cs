@@ -250,7 +250,7 @@ internal sealed class MapZipBoxes : MonoBehaviour
         return overlapX < overlapY ? towardX : towardY;
     }
 
-    private static bool Approaches(Collider2D moving, RaycastHit2D hit, Vector2 direction, MapPhysicsBox box)
+    internal static bool Approaches(Collider2D moving, RaycastHit2D hit, Vector2 direction, MapPhysicsBox box)
     {
         var normal = hit.normal;
         if (hit.distance <= MinTravel)

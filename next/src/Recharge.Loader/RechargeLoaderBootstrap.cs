@@ -39,6 +39,8 @@ public static class RechargeLoaderBootstrap
         Recharge.Module.Maps.RechargeMapsModule.NativeCheckpointEntered(checkpoint, other);
     public static System.Collections.IEnumerator WrapZipMotion(System.Collections.IEnumerator motion, PlatformMover mover) =>
         Recharge.Module.Maps.RechargeMapsModule.WrapZipMotion(motion, mover);
+    public static bool NativeBoxSurface(Movement player, Collider2D collider, bool standing, bool wasBox) =>
+        Recharge.Module.Maps.RechargeMapsModule.NativeBoxSurface(player, collider, standing, wasBox);
 
     public static void Init(pauseMenuScript menu)
     {

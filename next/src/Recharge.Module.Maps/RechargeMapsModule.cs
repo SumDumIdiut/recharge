@@ -18,6 +18,8 @@ public sealed class RechargeMapsModule : IBuiltinModule, IRechargeMod
 {
     public static System.Collections.IEnumerator WrapZipMotion(System.Collections.IEnumerator motion, PlatformMover mover) =>
         MapZipBoxes.Wrap(motion, mover);
+    public static bool NativeBoxSurface(Movement player, Collider2D collider, bool standing, bool wasBox) =>
+        MapPhysicsBox.NonRefillingContact(player, collider, standing, wasBox);
 
     public string Id => MapRules.ModuleId;
     public string Name => "Navigator";

@@ -55,6 +55,14 @@ namespace Recharge.Patcher
         {
             var sites = method.Body.Instructions.Where(i => i.OpCode == OpCodes.Ldstr && i.Operand is string s && match(s)).ToArray();
             if (sites.Length == 0) return false;
+            ExpandShortBranches(method);
+            var il = method.Body.GetILProcessor();
+            foreach (var site in sites) il.InsertAfter(site, Instruction.Create(OpCodes.Call, hook));
+            return true;
+        }
+
+        private static void ExpandShortBranches(MethodDefinition method)
+        {
             // Inserting calls can put a native short jump out of range.
             foreach (var instruction in method.Body.Instructions)
                 instruction.OpCode = instruction.OpCode.Code switch
@@ -75,9 +83,6 @@ namespace Recharge.Patcher
                     Code.Leave_S => OpCodes.Leave,
                     _ => instruction.OpCode,
                 };
-            var il = method.Body.GetILProcessor();
-            foreach (var site in sites) il.InsertAfter(site, Instruction.Create(OpCodes.Call, hook));
-            return true;
         }
 
         private static bool LoaderHasSaveHooks(string loaderPath)

@@ -18,6 +18,8 @@
   <ItemGroup Condition="'$(HasGame)' == 'true'">
     <EmbeddedResource Include="Assets/puzzle-piece-orange.png" LogicalName="Recharge.Module.Maps.PuzzlePiece.png" />
     <EmbeddedResource Include="Assets/rainbow-star-orange.png" LogicalName="Recharge.Module.Maps.RainbowStar.png" />
+    <EmbeddedResource Include="../Recharge.App/ui-src/amp/art/atlas.png" LogicalName="Recharge.Module.Maps.EditorAtlas.png" />
+    <EmbeddedResource Include="../Recharge.App/ui-src/amp/atlas-index.ts" LogicalName="Recharge.Module.Maps.EditorAtlasIndex" />
     <Reference Include="UnityEngine"><HintPath>$(GameManagedDir)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameManagedDir)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ParticleSystemModule"><HintPath>$(GameManagedDir)/UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>

@@ -140,6 +140,7 @@ export function physicsFor(rules: PlayerRules | null | undefined): Physics {
     airJumps: typeof r.airJumps === 'number' ? Math.max(0, r.airJumps) : 0,
     airDashes: dashes,
     dashUnlocked: dashes > 0,
-    wallJumpUnlocked: r.wallJump === true,
+    // Older maps with a player block omit wallJump; the loader enables it.
+    wallJumpUnlocked: r.wallJump === true || (rules != null && r.wallJump == null),
   };
 }

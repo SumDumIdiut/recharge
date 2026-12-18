@@ -7,6 +7,7 @@ using UnityEngine.Tilemaps;
 
 namespace Recharge.Module.Maps;
 
+[DefaultExecutionOrder(1000)]
 internal sealed class MapPhysicsBox : MonoBehaviour
 {
     private const float CellSize = 32f;
@@ -14,6 +15,7 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     private const float WalkPushSpeed = 210f;
     private const float DashLaunchSpeed = 1650f;
     private const float DashLift = 285f;
+    private const float WallSlideMaxRise = 200f;
     private const float MinPercent = 25f;
     private const float MaxPercent = 200f;
     // The game integrates its player's gravity in level units, so Unity's
@@ -22,19 +24,23 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     private static readonly FieldInfo PlayerDead = Reflect.FieldOf<Movement>("isDead");
     private static readonly FieldInfo DashDirection = Reflect.FieldOf<Movement>("dashDirection");
     private static readonly FieldInfo PlayerCollider = Reflect.FieldOf<Movement>("normalCollider");
+    private static readonly MethodInfo PlaySfx = Reflect.MethodOf<Movement>("playSFX");
 
     private Rigidbody2D _body;
     private Movement _launchedBy;
-    private Collider2D _tunedCollider;
+    private Movement _forcePlayer;
     internal Rigidbody2D Body => _body;
     internal BoxCollider2D Collider { get; private set; }
     internal MapWorld World { get; private set; }
     private bool _walkPush;
+    private bool _wallSlidePush;
     private float _pushSpeed;
     private bool _dashLaunch;
     private float _launchForce;
     private double _zipStep = double.NegativeInfinity;
     private Vector2 _zipDelta;
+    private bool _zipRiding;
+    private Vector2 _zipMotion;
 
     public static void Spawn(MapWorld world, JObject obj)
     {
@@ -68,16 +74,12 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         physics.World = world;
         world.PhysicsBoxes.Add(physics);
         physics._walkPush = IsEnabled(obj["walkPush"]);
+        physics._wallSlidePush = obj["wallSlidePush"]?.Type == JTokenType.Boolean && obj["wallSlidePush"].Value<bool>();
         physics._pushSpeed = WalkPushSpeed * Multiplier(obj["pushSpeed"]);
         physics._dashLaunch = IsEnabled(obj["dashLaunch"]);
         physics._launchForce = Multiplier(obj["launchForce"]);
-        if (!physics._walkPush || physics._pushSpeed != WalkPushSpeed || !physics._dashLaunch || physics._launchForce != 1f)
-        {
-            physics._tunedCollider = collider;
-            var player = MapUpgrades.GamePlayer();
-            if (player != null)
-                physics.IgnorePlayerImpulse(PlayerCollider?.GetValue(player) as Collider2D ?? player.GetComponent<Collider2D>());
-        }
+        if (world.ZipPlayer == null) world.ZipPlayer = MapUpgrades.GamePlayer();
+        physics.ConfigurePlayerImpulses(world.ZipPlayer);
 
         var terrain = ground.GetComponent<TilemapRenderer>();
         AddFace(box.transform, terrain, size, new Color32(83, 62, 53, 255), 1);
@@ -101,19 +103,62 @@ internal sealed class MapPhysicsBox : MonoBehaviour
 
     private static bool IsEnabled(JToken token) => token?.Type != JTokenType.Boolean || token.Value<bool>();
 
-    // Keep the box solid to the player. The scripted contact below applies the
-    // configured speed without an extra Unity impulse from their collider.
+    internal static Collider2D GetPlayerCollider(Movement player)
+    {
+        if (player == null) return null;
+        var collider = PlayerCollider?.GetValue(player) as Collider2D;
+        return collider != null ? collider : player.GetComponent<Collider2D>();
+    }
+
+    internal static bool PlayerIsActive(Movement player) => player != null && PlayerDead?.GetValue(player) is not true;
+
+    // The game normally chooses its non-refilling moss surface for an
+    // untagged collider. Tell the native contact code when it is a solid box,
+    // without changing the box's ability refresh setting or the other terrain.
+    internal static bool NonRefillingContact(Movement player, Collider2D collider, bool standing, bool wasBox)
+    {
+        if (MapManager.CurrentMapId == null || collider == null) return false;
+        var box = collider.GetComponent<MapPhysicsBox>();
+        // A continuous slide does not restart its sound when the surface
+        // changes, so switch the existing loop at the box boundary as well.
+        if (!standing && player != null && player.OnWall && !player.dashActive && player.audioSource != null)
+        {
+            var clip = player.audioSource.clip;
+            if (box != null && clip != null && clip == player.GrassSlideSFX && player.MetalSlideSFX != null)
+                PlaySfx?.Invoke(player, new object[] { "wallSlide" });
+            else if (wasBox && box == null && !collider.CompareTag("Ground") && clip != null && clip == player.MetalSlideSFX && player.GrassSlideSFX != null)
+                PlaySfx?.Invoke(player, new object[] { "grassWallSlide" });
+        }
+        return box != null && !box.gameObject.CompareTag("Ground");
+    }
+
+    // Apply this before the first physics contact, including for default boxes.
+    // A respawn or player change can give the map a different player collider.
+    private void ConfigurePlayerImpulses(Movement player)
+    {
+        if (player == null || _forcePlayer == player) return;
+        var collider = GetPlayerCollider(player);
+        if (collider == null) return;
+        IgnorePlayerImpulse(collider);
+        _forcePlayer = player;
+    }
+
+    // Keep the box solid to the player and terrain. Player contact forces can
+    // otherwise press a resting box into the floor; walking and dashing move
+    // it explicitly in PushFromContact.
     private void IgnorePlayerImpulse(Collider2D playerCollider)
     {
-        if (_tunedCollider == null || playerCollider == null || playerCollider.gameObject.layer == gameObject.layer) return;
+        if (Collider == null || playerCollider == null || playerCollider.gameObject.layer == gameObject.layer) return;
         int playerLayer = 1 << playerCollider.gameObject.layer;
-        int receive = _tunedCollider.forceReceiveLayers;
-        if ((receive & playerLayer) != 0) _tunedCollider.forceReceiveLayers = receive & ~playerLayer;
+        int receive = Collider.forceReceiveLayers;
+        if ((receive & playerLayer) != 0) Collider.forceReceiveLayers = receive & ~playerLayer;
     }
 
     private void FixedUpdate()
     {
+        ConfigurePlayerImpulses(World?.ZipPlayer);
         if (_launchedBy != null && !_launchedBy.dashActive) _launchedBy = null;
+        MapBoxPlayerContacts.Step(World);
     }
 
     // Two movers supporting the same box may ask for the same move. If they
@@ -121,11 +166,21 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     internal bool CanMoveWithZip(Vector2 delta) => _zipStep != Time.fixedTimeAsDouble
         || (_zipDelta - delta).sqrMagnitude <= 0.000001f;
 
+    internal bool HasZipRide => _zipRiding && _zipStep == Time.fixedTimeAsDouble;
+
+    internal Vector2 MotionThisStep(float dt)
+    {
+        if (HasZipRide) return _zipMotion;
+        var velocity = _body.linearVelocity + Physics2D.gravity * (_body.gravityScale * dt);
+        return velocity * dt / (1f + _body.linearDamping * dt);
+    }
+
     internal void MoveWithZip(Vector2 delta, bool riding)
     {
         if (_zipStep == Time.fixedTimeAsDouble) return;
         _zipStep = Time.fixedTimeAsDouble;
         _zipDelta = delta;
+        _zipRiding = riding;
         if (!riding)
         {
             _body.position += delta;
@@ -141,7 +196,8 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         velocity.y = Mathf.Max(0f, velocity.y);
         velocity /= 1f + _body.linearDamping * dt;
         _body.linearVelocity = velocity;
-        _body.MovePosition(_body.position + delta + velocity * dt);
+        _zipMotion = delta + velocity * dt;
+        _body.MovePosition(_body.position + _zipMotion);
     }
 
     private void OnDestroy() => World?.PhysicsBoxes.Remove(this);
@@ -153,8 +209,9 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     {
         var playerCollider = collision.collider;
         var player = playerCollider.GetComponentInParent<Movement>();
-        if (player == null || PlayerDead?.GetValue(player) is true) return;
+        if (!PlayerIsActive(player)) return;
         IgnorePlayerImpulse(playerCollider);
+        MapBoxPlayerContacts.Separate(playerCollider, this);
         var towardBox = _body.position - (Vector2)playerCollider.bounds.center;
         if (gameObject.CompareTag("Ground"))
         {
@@ -188,7 +245,10 @@ internal sealed class MapPhysicsBox : MonoBehaviour
             return;
         }
 
-        if (!_walkPush) return;
+        // Movement enters its wall slide on the next probe after a new side
+        // contact. Also cover that first contact at the game's slide speed.
+        bool wallSliding = !player.onGround && (player.OnWall || (player.wallJumpUnlocked && player.Velocity.y <= WallSlideMaxRise));
+        if (!_walkPush || (!_wallSlidePush && wallSliding)) return;
         float side = Mathf.Sign(towardBox.x);
         if (player.MoveAxis.x * side <= 0.1f) return;
         for (int i = 0; i < collision.contactCount; i++)

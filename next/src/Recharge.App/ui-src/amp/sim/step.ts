@@ -342,7 +342,8 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     const direction = right ? 1 : -1;
     if ((dashing ? mvx : dir) * direction > 0) {
       if (dashing) launchBox(boxSide, mvx, mvy);
-      pushBox(boxSide, nx - edge, boxes, blocked, slow, dashing);
+      const wallSliding = wallJumpUnlocked && !n.onGround && !wallLocked && n.vy <= P.apexWindow;
+      pushBox(boxSide, nx - edge, boxes, blocked, slow, dashing, wallSliding);
     }
     const contact = right ? Math.max(bx, boxSide.x - hw) : Math.min(bx, boxSide.x + boxSide.w + hw);
     const nextX = right ? Math.min(nx, contact) : Math.max(nx, contact);

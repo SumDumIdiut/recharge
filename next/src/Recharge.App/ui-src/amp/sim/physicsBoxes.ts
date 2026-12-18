@@ -56,8 +56,9 @@ export function stepBoxes(boxes: readonly PhysicsBox[], blocked: Blocked, player
   }
 }
 
-export function pushBox(box: PhysicsBox, delta: number, boxes: readonly PhysicsBox[], blocked: Blocked, timeScale: number, dashing: boolean): void {
+export function pushBox(box: PhysicsBox, delta: number, boxes: readonly PhysicsBox[], blocked: Blocked, timeScale: number, dashing: boolean, wallSliding = false): void {
   if ((dashing ? box.spawn.dashLaunch : box.spawn.walkPush) === false) return;
+  if (!dashing && wallSliding && box.spawn.wallSlidePush !== true) return;
   const dir = Math.sign(delta);
   const limit = dashing ? DASH_SPEED * (box.spawn.launchForce ?? 100) / 100 : PUSH_SPEED * (box.spawn.pushSpeed ?? 100) / 100;
   slide(box, 'x', dir * Math.min(Math.abs(delta), limit * timeScale), (b) => blocked(b) || boxes.some((o) => o !== box && overlaps(b, o)));
