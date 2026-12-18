@@ -16,8 +16,18 @@ let armed = false;   // a one-shot "first gesture" play listener is attached
 let blobUrl: string | null = null;
 let blobLoading: Promise<void> | null = null;
 
+/**
+ * Whether the host can actually play audio. The native shell sets window.__rechargeAudioSink to false
+ * when WebKit's GStreamer audio sink (autoaudiosink, from gst-plugins-good) is missing - loading an
+ * <audio> element then aborts the whole web process. Only an explicit false disables audio, so a plain
+ * browser or dev build (where the flag is undefined) keeps working.
+ */
+function audioSupported(): boolean {
+  return (window as unknown as { __rechargeAudioSink?: boolean }).__rechargeAudioSink !== false;
+}
+
 function isChristmas(): boolean {
-  return document.documentElement.getAttribute('data-theme') === 'christmas';
+  return audioSupported() && document.documentElement.getAttribute('data-theme') === 'christmas';
 }
 
 function isMuted(): boolean {

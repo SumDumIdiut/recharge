@@ -48,6 +48,10 @@ namespace Recharge.App
             UiSchemeHandler.Register(uiRoot);
 
             IntPtr userContentManager = WebKit.webkit_user_content_manager_new();
+            // Tell the UI up front whether WebKit can play audio. When the GStreamer audio sink is
+            // missing the event-music code must not create any <audio>, or loading it aborts the
+            // whole web process (see Native/GStreamer.cs).
+            InjectAudioCapability(userContentManager);
             IntPtr view = WebKit.webkit_web_view_new_with_user_content_manager(userContentManager);
 
             IntPtr settings = WebKit.webkit_web_view_get_settings(view);
@@ -109,5 +113,16 @@ namespace Recharge.App
         }
 
         private static void OnDestroy(IntPtr widget, IntPtr userData) => Gtk.gtk_main_quit();
+
+        /// <summary>Injects window.__rechargeAudioSink at document start so the UI knows, before it runs,
+        /// whether it may create audio elements (false when WebKit's GStreamer audio sink is missing).</summary>
+        private static void InjectAudioCapability(IntPtr userContentManager)
+        {
+            string js = "window.__rechargeAudioSink = " + (GStreamer.HasAudioSink() ? "true" : "false") + ";";
+            IntPtr script = WebKit.webkit_user_script_new(
+                js, WebKit.UserContentInjectTopFrame, WebKit.UserScriptInjectAtDocumentStart, IntPtr.Zero, IntPtr.Zero);
+            WebKit.webkit_user_content_manager_add_script(userContentManager, script);
+            WebKit.webkit_user_script_unref(script);
+        }
     }
 }
