@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -265,6 +265,11 @@ internal sealed class MapZipMotion : MonoBehaviour
             player.airJumpsLeft = player.maxAirJumps;
             player.airDashesLeft = player.maxAirDashes;
         }
+        if (!globalStats.globalUpgradeDict.TryGetValue(globalStats.globalUpgradeSet.zipMoversUnlocked, out var unlocked) || unlocked == 0)
+        {
+            SetVelocity(Vector2.zero);
+            return;
+        }
         bool start = _activation == "auto" || _requested
             || ((_activation == "player" || _activation == "either") && touching && !_wasTouching)
             || ((_activation == "box" || _activation == "either") && box && !_wasBox);
@@ -308,18 +313,5 @@ internal sealed class MapZipMotion : MonoBehaviour
                 _active = _activation == "auto" || _activation == "occupied";
             }
         }
-    }
-}
-
-// Each course gate triggers this once on entry, just like the normal gate.
-internal sealed class MapZipCourseReset : MonoBehaviour
-{
-    public MapWorld World;
-
-    private void OnTriggerEnter2D(Collider2D other)
-    {
-        if (World == null || other.GetComponentInParent<Movement>() == null) return;
-        foreach (var zip in World.ZipMotions)
-            if (zip != null && zip.ResetCourse) zip.ResetMotion();
     }
 }

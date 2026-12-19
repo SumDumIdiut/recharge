@@ -37,6 +37,9 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     private float _pushSpeed;
     private bool _dashLaunch;
     private float _launchForce;
+    private bool _respawnOnRestart;
+    private Vector2 _spawnPoint;
+    private double _respawnStep = double.NegativeInfinity;
     private double _zipStep = double.NegativeInfinity;
     private Vector2 _zipDelta;
     private bool _zipRiding;
@@ -49,7 +52,8 @@ internal sealed class MapPhysicsBox : MonoBehaviour
 
         var box = new GameObject("PhysicsBox");
         box.transform.SetParent(world.Root, false);
-        box.transform.position = world.Point(obj);
+        var spawnPoint = world.LevelPoint(obj);
+        box.transform.position = MapWorld.Live(spawnPoint);
         box.layer = ground.gameObject.layer;
         // The movement controller treats this tag as a surface that refills
         // all three abilities, including when its ground and wall probes hit.
@@ -78,6 +82,8 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         physics._pushSpeed = WalkPushSpeed * Multiplier(obj["pushSpeed"]);
         physics._dashLaunch = IsEnabled(obj["dashLaunch"]);
         physics._launchForce = Multiplier(obj["launchForce"]);
+        physics._respawnOnRestart = obj["respawnOnRestart"]?.Type == JTokenType.Boolean && obj["respawnOnRestart"].Value<bool>();
+        physics._spawnPoint = spawnPoint;
         if (world.ZipPlayer == null) world.ZipPlayer = MapUpgrades.GamePlayer();
         physics.ConfigurePlayerImpulses(world.ZipPlayer);
 
@@ -161,6 +167,29 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         MapBoxPlayerContacts.Step(World);
     }
 
+    internal static void RespawnForRestart(MapWorld world)
+    {
+        foreach (var box in world.PhysicsBoxes)
+            if (box != null && box._respawnOnRestart) box.Respawn();
+    }
+
+    private void Respawn()
+    {
+        // Keep the placement in level space; the floating origin may have
+        // shifted since the box spawned or was carried away by a zip.
+        var position = MapWorld.Live(_spawnPoint);
+        transform.position = position;
+        _body.position = position;
+        _body.linearVelocity = Vector2.zero;
+        _body.angularVelocity = 0f;
+        _zipStep = double.NegativeInfinity;
+        _zipDelta = _zipMotion = Vector2.zero;
+        _zipRiding = false;
+        _launchedBy = null;
+        _respawnStep = Time.fixedTimeAsDouble;
+        if (_body.simulated && gameObject.activeInHierarchy) _body.WakeUp();
+    }
+
     // Two movers supporting the same box may ask for the same move. If they
     // disagree, the second waits until the next physics step.
     internal bool CanMoveWithZip(Vector2 delta) => _zipStep != Time.fixedTimeAsDouble
@@ -207,6 +236,9 @@ internal sealed class MapPhysicsBox : MonoBehaviour
 
     private void PushFromContact(Collision2D collision)
     {
+        // The reset may have happened in another trigger callback this step.
+        // Ignore contacts from the box's previous position until physics runs again.
+        if (_respawnStep == Time.fixedTimeAsDouble) return;
         var playerCollider = collision.collider;
         var player = playerCollider.GetComponentInParent<Movement>();
         if (!PlayerIsActive(player)) return;

@@ -1,7 +1,7 @@
 import { foreignObjects } from '../core/foreign.js';
 import { eachLayer } from '../core/layers.js';
 import { CELL, cellKey, parseKey } from '../core/types.js';
-import { boolOption, groupOption, numberOption, type ContentType } from './types.js';
+import { boolOption, groupOption, numberOption, sectionOptions, type ContentType } from './types.js';
 
 export const PHYSICS_BOXES = 'physicsBoxes';
 const MAX_TILES = 16;
@@ -9,7 +9,7 @@ const DEFAULT_PERCENT = 100;
 const MIN_PERCENT = 25;
 const MAX_PERCENT = 200;
 
-export interface BoxMotionOptions { walkPush?: boolean; wallSlidePush?: boolean; pushSpeed?: number; dashLaunch?: boolean; launchForce?: number; refreshAbilities?: boolean }
+export interface BoxMotionOptions { walkPush?: boolean; wallSlidePush?: boolean; pushSpeed?: number; dashLaunch?: boolean; launchForce?: number; refreshAbilities?: boolean; respawnOnRestart?: boolean }
 interface BoxSettings extends BoxMotionOptions { widthTiles?: number; heightTiles?: number; group?: string }
 type SizeKey = 'widthTiles' | 'heightTiles';
 type MotionKey = 'pushSpeed' | 'launchForce';
@@ -29,14 +29,20 @@ const percentOption = (key: MotionKey, label: string, hint: string) => ({
   set: (value: unknown, next: unknown) => ({ ...(value as BoxSettings), [key]: percent(next) }),
 });
 const OPTIONS = [
-  sizeOption('widthTiles', 'Width'),
-  sizeOption('heightTiles', 'Height'),
-  boolOption('walkPush', 'Walk can push', true),
-  boolOption('wallSlidePush', 'Wall slide can push', false, { hint: 'Allows the player to push the box while sliding down its side, when walk pushing is enabled.' }),
-  percentOption('pushSpeed', 'Walk push speed', 'How quickly the box moves when the player walks into its side.'),
-  boolOption('dashLaunch', 'Dash can launch', true),
-  percentOption('launchForce', 'Launch force', 'Scales the launch speed and upward lift of a dash.'),
-  boolOption('refreshAbilities', 'Refresh abilities', false, { hint: 'Refills wall jumps, air jumps and dashes when the player touches the side or stands on top.' }),
+  ...sectionOptions('Dimensions', [sizeOption('widthTiles', 'Width'), sizeOption('heightTiles', 'Height')]),
+  ...sectionOptions('Pushing', [
+    boolOption('walkPush', 'Walk can push', true),
+    boolOption('wallSlidePush', 'Wall slide can push', false, { hint: 'Allows the player to push the box while sliding down its side, when walk pushing is enabled.' }),
+    percentOption('pushSpeed', 'Walk push speed', 'How quickly the box moves when the player walks into its side.'),
+  ]),
+  ...sectionOptions('Launching', [
+    boolOption('dashLaunch', 'Dash can launch', true),
+    percentOption('launchForce', 'Launch force', 'Scales the launch speed and upward lift of a dash.'),
+  ]),
+  ...sectionOptions('Behaviour', [
+    boolOption('refreshAbilities', 'Refresh abilities', false, { hint: 'Refills wall jumps, air jumps and dashes when the player touches the side or stands on top.' }),
+    boolOption('respawnOnRestart', 'Respawn on death or restart', false, { hint: 'Returns the box to its placed position when the player dies or enters a course start or reset gate.' }),
+  ]),
   groupOption(),
 ];
 
@@ -51,6 +57,7 @@ export function boxMotion(value: unknown): BoxMotionOptions {
     ...(box?.dashLaunch === false ? { dashLaunch: false } : {}),
     ...(launchForce !== DEFAULT_PERCENT ? { launchForce } : {}),
     ...(box?.refreshAbilities === true ? { refreshAbilities: true } : {}),
+    ...(box?.respawnOnRestart === true ? { respawnOnRestart: true } : {}),
   };
 }
 

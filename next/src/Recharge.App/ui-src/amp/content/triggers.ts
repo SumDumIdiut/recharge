@@ -222,7 +222,8 @@ export const triggers: ContentType = {
     if (k === 'wind') out.push(num('wx', 'Push right', 0, { min: -2000, max: 2000, step: 20, unit: 'u/s' }), num('wy', 'Push up', 0, { min: -2000, max: 2000, step: 20, unit: 'u/s', hint: 'A steady push while the player is inside.' }));
     if (k !== 'zoom' && k !== 'kill' && k !== 'boost' && k !== 'slowmo' && k !== 'wind') out.push(boolOption('once', 'Only the first time', false));
     out.push(num('w', 'Width', 256, { min: 16, max: 9999, step: 16, unit: 'units' }), num('h', 'Height', 256, { min: 16, max: 9999, step: 16, unit: 'units' }));
-    return out;
+    const sections: Record<string, string> = { kind: 'Trigger', once: 'Trigger', w: 'Trigger box', h: 'Trigger box', group: GROUP_KINDS.has(k) ? 'Effect' : 'Group' };
+    return out.map(def => ({ ...def, section: sections[def.key] || 'Effect' }));
   },
   draw(env: DrawEnv, _map, _x, _y, value, sx, sy, size) {
     const t = norm(value), d = TRIGGER_KINDS[kindOf(t)], ctx = env.ctx, k = size / CELL;

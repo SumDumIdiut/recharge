@@ -36,8 +36,8 @@ function slide(box: PhysicsBox, axis: 'x' | 'y', delta: number, blocked: Blocked
 }
 
 /** A run owns its boxes; the map's placements and the previous frame stay untouched. */
-export function boxStates(spawns: readonly PhysicsBoxSpawn[], previous: readonly PhysicsBox[], continuingDash: boolean): PhysicsBox[] {
-  return spawns.map((spawn, i): PhysicsBox => previous[i]?.spawn === spawn
+export function boxStates(spawns: readonly PhysicsBoxSpawn[], previous: readonly PhysicsBox[], continuingDash: boolean, restarting = false): PhysicsBox[] {
+  return spawns.map((spawn, i): PhysicsBox => previous[i]?.spawn === spawn && !(restarting && spawn.respawnOnRestart === true)
     ? { ...previous[i], launched: continuingDash && previous[i].launched }
     : { ...spawn, spawn, vx: 0, vy: 0, launched: false });
 }

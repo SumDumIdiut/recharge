@@ -44,12 +44,12 @@ export const course: ContentType = {
     if (!k || (k.part !== 'start' && k.part !== 'end')) return [];
     return [
       {
-        key: 'currency', label: 'Reward', type: 'select', hint: 'What finishing this course pays (the course the gate belongs to).',
+        key: 'currency', label: 'Reward', type: 'select', section: 'Course reward', hint: 'What finishing this course pays (the course the gate belongs to).',
         choices: CURRENCIES.map(([v, t]) => ({ value: v, label: t })),
         get: (_v, c) => rewardOf(c).currency, set: (v) => v, edits: rewardEdit('currency'),
       },
       {
-        key: 'amount', label: 'Amount', type: 'number', min: 0, max: 1e9, step: 1,
+        key: 'amount', label: 'Amount', type: 'number', section: 'Course reward', min: 0, max: 1e9, step: 1,
         get: (_v, c) => rewardOf(c).amount, set: (v) => v, edits: rewardEdit('amount'),
       },
     ];

@@ -7,7 +7,7 @@ import type { AmpMap } from '../core/map.js';
 import { eachLayer } from '../core/layers.js';
 import { CELL, parseKey, type Cell, type Json } from '../core/types.js';
 import type { JsonSink } from '../content/sink.js';
-import { boolOption, numberOption, selectOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from '../content/types.js';
+import { boolOption, numberOption, sectionOptions, selectOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from '../content/types.js';
 import { allNodes, loadCustomNodes, nodeById, registerNode } from './registry.js';
 import { parseManifest, type NodeManifest, type NodeOption } from './manifest.js';
 import './examples.js';
@@ -105,11 +105,11 @@ export const nodes: ContentType = {
   options(value): OptionDef[] {
     const m = nodeById(val(value).nodeId);
     if (!m) return [];
-    const out = m.options.map(optionDef);
-    if (isZone(m)) out.push(
+    const out = sectionOptions('Parameters', m.options.map(optionDef));
+    if (isZone(m)) out.push(...sectionOptions('Trigger box', [
       numberOption('w', 'Width', 192, { min: 16, max: 9999, step: 16, unit: 'units' }),
       numberOption('h', 'Height', 192, { min: 16, max: 9999, step: 16, unit: 'units' }),
-    );
+    ]));
     return out;
   },
   draw(env: DrawEnv, _map, _x, _y, value, sx, sy, size) {

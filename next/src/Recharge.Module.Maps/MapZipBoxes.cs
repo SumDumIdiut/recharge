@@ -152,6 +152,7 @@ internal sealed class MapZipBoxes : MonoBehaviour
 
     private bool CanStart()
     {
+        if (!globalStats.globalUpgradeDict.TryGetValue(globalStats.globalUpgradeSet.zipMoversUnlocked, out var unlocked) || unlocked == 0) return false;
         if (PhaseChanging?.GetValue(_mover) is true || Cooldown?.GetValue(_mover) is true) return false;
         return Positions?.GetValue(_mover) is Array positions && Phase?.GetValue(_mover) is int index
             && index >= 0 && index < positions.Length && OnEnter?.GetValue(positions.GetValue(index)) is true;

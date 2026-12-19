@@ -71,9 +71,9 @@ internal static class MapCourses
         {
             if (course == null) continue;
             foreach (var gate in course.GetComponentsInChildren<startGate>(true))
-                gate.gameObject.AddComponent<MapZipCourseReset>().World = w;
+                gate.gameObject.AddComponent<MapCourseReset>().World = w;
             foreach (var gate in course.GetComponentsInChildren<MapResetGuard>(true))
-                gate.gameObject.AddComponent<MapZipCourseReset>().World = w;
+                gate.gameObject.AddComponent<MapCourseReset>().World = w;
         }
         foreach (var pair in byId)
             if (pair.Value != null)

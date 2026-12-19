@@ -13,7 +13,7 @@ import { behaviorDef } from '../nodes/behaviors.js';
 import type { BehaviorSpec, NodeManifest, ParamValue } from '../nodes/manifest.js';
 import type { AmpMap } from '../core/map.js';
 import { CELL, parseKey } from '../core/types.js';
-import { mapBounds } from '../model.js';
+import { mapBounds, playerRulesOf } from '../model.js';
 import type { Box, Platform, SimZone, World } from './step.js';
 
 /** game units/sec -> sim units/frame (60 fps). */
@@ -169,7 +169,7 @@ export function buildWorld(map: AmpMap): World {
       return { ...physicsBoxAt(x, y, value), ...boxMotion(value) };
     }));
   return {
-    hazards, end, deathY, platforms, physicsBoxes, zones: buildZones(map),
+    hazards, end, deathY, platforms, physicsBoxes, zones: buildZones(map), zipMoversUnlocked: playerRulesOf(map).zipMovers !== false,
     solidHits(x, y, w, h) {
       const x0 = Math.floor(x / CELL), x1 = Math.floor((x + w - 1e-6) / CELL), y0 = Math.floor(y / CELL), y1 = Math.floor((y + h - 1e-6) / CELL);
       for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (solidAt(map, cx, cy)) return true;

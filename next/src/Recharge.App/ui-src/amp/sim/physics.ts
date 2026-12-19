@@ -73,13 +73,14 @@ export interface Physics {
   wallJumps: number;
   dashUnlocked: boolean;
   wallJumpUnlocked: boolean;
+  omniDashUnlocked: boolean;
 }
 
 /** Per-constant provenance, shown in the playtest HUD. Every value traces to the real game; see the header.
  *  'game-asset' - a magnitude from the serialized Unity scene.  'game-code' - a shape/size from the method IL.
  *  'map-rules'  - from the map's `player` block.                'plausible' - a small, flagged approximation. */
 export const CONFIDENCE: Record<string, 'map-rules' | 'plausible' | 'game-asset' | 'game-code'> = {
-  airJumps: 'map-rules', airDashes: 'map-rules', dashUnlocked: 'map-rules', wallJumpUnlocked: 'map-rules',
+  airJumps: 'map-rules', airDashes: 'map-rules', dashUnlocked: 'map-rules', wallJumpUnlocked: 'map-rules', omniDashUnlocked: 'map-rules',
   wallJumps: 'game-asset',
   // magnitudes read from the serialized scene:
   gravity: 'game-asset', fallMax: 'game-asset', runAccel: 'game-asset', runMax: 'game-asset',
@@ -126,10 +127,11 @@ export const BASE_PHYSICS: Physics = {
   wallJumps: 4,           // game-asset: maxWallJumps on the full game's player (level1)
   dashUnlocked: false,
   wallJumpUnlocked: false,
+  omniDashUnlocked: false,
 };
 
 /** The map's `player` block (MapDefinition.Player): what the game reads for abilities. */
-export interface PlayerRules { dashes?: number; airJumps?: number; wallJump?: boolean; [k: string]: unknown }
+export interface PlayerRules { dashes?: number; airJumps?: number; wallJump?: boolean; omniDash?: boolean; [k: string]: unknown }
 
 /** Constants for one map: the base values with the map's ability rules applied. */
 export function physicsFor(rules: PlayerRules | null | undefined): Physics {
@@ -142,5 +144,6 @@ export function physicsFor(rules: PlayerRules | null | undefined): Physics {
     dashUnlocked: dashes > 0,
     // Older maps with a player block omit wallJump; the loader enables it.
     wallJumpUnlocked: r.wallJump === true || (rules != null && r.wallJump == null),
+    omniDashUnlocked: r.omniDash === true,
   };
 }

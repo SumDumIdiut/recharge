@@ -38,11 +38,11 @@ export const images: ContentType = {
   },
   options(): OptionDef[] {
     return [
-      numberOption('sc', 'Scale', 1, { min: 0.05, max: 20, step: 0.05, hint: 'Size relative to the image’s own pixels (1 = one pixel per level unit).' }),
-      numberOption('r', 'Rotation', 0, { min: -180, max: 180, step: 15, unit: 'deg' }),
-      boolOption('fx', 'Flip left-right', false),
-      boolOption('fy', 'Flip up-down', false),
-      numberOption('a', 'Opacity', 1, { min: 0.1, max: 1, step: 0.1 }),
+      numberOption('sc', 'Scale', 1, { section: 'Transform', min: 0.05, max: 20, step: 0.05, hint: 'Size relative to the image’s own pixels (1 = one pixel per level unit).' }),
+      numberOption('r', 'Rotation', 0, { section: 'Transform', min: -180, max: 180, step: 15, unit: 'deg' }),
+      boolOption('fx', 'Flip left-right', false, { section: 'Transform' }),
+      boolOption('fy', 'Flip up-down', false, { section: 'Transform' }),
+      numberOption('a', 'Opacity', 1, { section: 'Appearance', min: 0.1, max: 1, step: 0.1 }),
     ];
   },
   rotate(value, by) {

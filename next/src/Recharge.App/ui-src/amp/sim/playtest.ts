@@ -2,12 +2,14 @@
 import { COURSE, GATE_LIFT, SPAWN_LIFT, gate, gatePoint } from '../content/course.js';
 import type { Camera } from '../core/camera.js';
 import type { AmpMap } from '../core/map.js';
+import { playerRulesOf } from '../model.js';
 import { CELL } from '../core/types.js';
 import type { Atlas } from '../atlas.js';
 import { drawMoverBody, type Mover } from '../content/mover.js';
 import { drawPhysicsBox } from '../content/physicsBoxes.js';
 import { Controller } from './controller.js';
 import { CONFIDENCE, DT, physicsFor, type Physics, type PlayerRules } from './physics.js';
+import { boxStates } from './physicsBoxes.js';
 import { playerBox, startState, step, stateTag, type Box, type SimState, type World } from './step.js';
 import { Trail } from './trail.js';
 import { buildWorld } from './world.js';
@@ -66,7 +68,7 @@ export class Playtest {
     if (this.active) return;
     this.world = buildWorld(this.map);
     this.worldDirty = false;
-    this.physics = physicsFor((this.map.raw?.player as PlayerRules | undefined) ?? null);
+    this.physics = physicsFor(playerRulesOf(this.map) as PlayerRules);
     this.spawn = Playtest.spawnPoint(this.map);
     this.baseZoom = this.camera.zoom;
     this.reset(true);
@@ -129,6 +131,7 @@ export class Playtest {
     const old = this.state;
     this.state = startState(this.spawn.x, this.spawn.y, this.physics);
     if (!clearTrail) {
+      if (this.world.physicsBoxes?.length) this.state.boxes = boxStates(this.world.physicsBoxes, old.boxes ?? [], false, true);
       const platforms = this.world.platforms ?? [];
       const keep = (i: number) => platforms[i].motion && !(died ? platforms[i].resetDeath : platforms[i].resetCourse);
       this.state.mt = platforms.map((p, i) => keep(i) ? old.mt?.[i] ?? p.initial ?? 0 : p.initial ?? 0);

@@ -34,11 +34,13 @@ internal static class MapSpawn
         var camSize = w.Def.CameraSize > 0 ? w.Def.CameraSize.Value : DefaultCamSize;
         var continuing = MapSaves.ActiveMapId == w.MapId && !MapSaves.StartedFresh;
 
-        if (!w.Overlay)
+        if (!w.Overlay && (!continuing || w.Def.Player?["personalLight"] == null))
         {
-            // The pocket is far from the level's lights; without their own the player sees nothing.
-            movement.lightActive = true;
-            if (movement.personalLight != null) movement.personalLight.enabled = true;
+            // Older maps always light the player in the pocket. The editor's
+            // explicit personalLight rule can now opt out of that behaviour.
+            bool light = w.Def.Player?["personalLight"]?.Value<bool>() ?? true;
+            movement.lightActive = light;
+            if (movement.personalLight != null) movement.personalLight.enabled = light;
         }
 
         Vector2 target;

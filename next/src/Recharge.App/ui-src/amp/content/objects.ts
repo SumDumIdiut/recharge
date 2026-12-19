@@ -5,7 +5,7 @@ import { CELL, cellKey, parseKey, type Json } from '../core/types.js';
 import { foreignObjects } from '../core/foreign.js';
 import type { JsonSink } from './sink.js';
 import { courseById, courses } from './coursedata.js';
-import { ampLayer, groupOption, numberOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
+import { ampLayer, groupOption, numberOption, sectionOptions, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
 
 export const OBJECTS = 'objects';
 
@@ -58,11 +58,13 @@ function checkpointOptions(map: AmpMap | undefined): OptionDef[] {
     set: (v, x) => { const { course: _c, ...rest } = (v as PlacedObject) || {}; return String(x) ? { ...rest, course: String(x) } : rest; },
   };
   return [
-    link,
-    trigOption('w', 'Trigger width', 10, 'The box that sets the respawn when the player touches it.'),
-    trigOption('h', 'Trigger height', 10),
-    trigOption('dx', 'Box offset X', -4000, "Where the box's centre sits from the flag."),
-    trigOption('dy', 'Box offset Y', -4000),
+    ...sectionOptions('Checkpoint', [link]),
+    ...sectionOptions('Trigger box', [
+      trigOption('w', 'Trigger width', 10, 'The box that sets the respawn when the player touches it.'),
+      trigOption('h', 'Trigger height', 10),
+      trigOption('dx', 'Box offset X', -4000, "Where the box's centre sits from the flag."),
+      trigOption('dy', 'Box offset Y', -4000),
+    ]),
   ];
 }
 
@@ -86,12 +88,14 @@ export const objects: ContentType = {
   },
   options(value, ctx): OptionDef[] {
     const t = (value as PlacedObject | undefined)?.t;
-    if (t === 'spring') return [STRENGTH, UPFORCE, groupOption()];
+    if (t === 'spring') return [...sectionOptions('Spring', [STRENGTH, UPFORCE]), groupOption()];
     if (isCheckpoint(t)) return [...checkpointOptions(ctx?.map), groupOption()];
     if (t === 'sign') return [
-      textOption('text', 'Text', 'Sign', { hint: 'What the sign says.' }),
-      { ...textOption('color', 'Colour', '#7bb652'), type: 'color' },
-      numberOption('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.1 }),
+      ...sectionOptions('Sign', [
+        textOption('text', 'Text', 'Sign', { hint: 'What the sign says.' }),
+        { ...textOption('color', 'Colour', '#7bb652'), type: 'color' },
+        numberOption('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.1 }),
+      ]),
       groupOption(),
     ];
     return [];

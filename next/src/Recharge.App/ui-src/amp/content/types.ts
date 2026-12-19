@@ -95,6 +95,8 @@ export function ampLayer(json: Json, id: string): Array<[string, unknown]> | nul
 }
 
 // ---- option builders ----
+export const sectionOptions = (section: string, options: OptionDef[]): OptionDef[] => options.map(o => ({ ...o, section }));
+
 export const numberOption = (key: string, label: string, def: number, extra: Partial<OptionDef> = {}): OptionDef => ({
   key, label, type: 'number', min: 0, max: 999, step: 1, ...extra,
   get: (v) => { const x = (v as Record<string, unknown>)?.[key]; return typeof x === 'number' ? x : def; },
@@ -118,7 +120,7 @@ export const selectOption = (key: string, label: string, def: string, choices: A
 
 /** The group id a placed thing belongs to (a trigger shows / hides / moves a group). Empty removes it. */
 export const groupOption = (): OptionDef => ({
-  key: 'group', label: 'Group', type: 'text', hint: 'A name that trigger zones can act on (show, hide, toggle or move the group).',
+  key: 'group', label: 'Group', type: 'text', section: 'Group', hint: 'A name that trigger zones can act on (show, hide, toggle or move the group).',
   get: (v) => { const x = (v as Record<string, unknown>)?.group; return typeof x === 'string' ? x : ''; },
   set: (v, x) => { const { group: _g, ...rest } = (v as Record<string, unknown>) || {}; return String(x) ? { ...rest, group: String(x) } : rest; },
 });

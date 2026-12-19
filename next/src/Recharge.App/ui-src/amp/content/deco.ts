@@ -46,13 +46,13 @@ export const deco: ContentType = {
   },
   options(): OptionDef[] {
     return [
-      { key: 's', label: 'Sprite', type: 'select', choices, hint: 'Which of the game’s scenery sprites.', get: (v) => (v as Deco).s, set: (v, x) => ({ ...(v as Deco), s: String(x) }) },
-      { key: 'an', label: 'Sits', type: 'select', choices: [{ value: 'b', label: 'On the cell (standing)' }, { value: 't', label: 'From the cell (hanging)' }, { value: 'c', label: 'Centred on the cell' }], hint: 'Hanging plants hang from the cell they are in; mounds and rocks stand on it.', get: (v) => (v as Deco).an ?? 'c', set: (v, x) => ({ ...(v as Deco), an: String(x) as Anchor }) },
-      boolOption('fx', 'Flip left-right', false),
-      boolOption('fy', 'Flip up-down', false),
-      numberOption('sc', 'Scale', 1, { min: 0.2, max: 4, step: 0.1, hint: 'Size relative to the game’s own (1 = as in the level).' }),
-      numberOption('r', 'Rotation', 0, { min: -180, max: 180, step: 15, unit: 'deg' }),
-      numberOption('a', 'Opacity', 1, { min: 0.1, max: 1, step: 0.1 }),
+      { key: 's', label: 'Sprite', type: 'select', section: 'Appearance', choices, hint: 'Which of the game’s scenery sprites.', get: (v) => (v as Deco).s, set: (v, x) => ({ ...(v as Deco), s: String(x) }) },
+      { key: 'an', label: 'Sits', type: 'select', section: 'Transform', choices: [{ value: 'b', label: 'On the cell (standing)' }, { value: 't', label: 'From the cell (hanging)' }, { value: 'c', label: 'Centred on the cell' }], hint: 'Hanging plants hang from the cell they are in; mounds and rocks stand on it.', get: (v) => (v as Deco).an ?? 'c', set: (v, x) => ({ ...(v as Deco), an: String(x) as Anchor }) },
+      boolOption('fx', 'Flip left-right', false, { section: 'Transform' }),
+      boolOption('fy', 'Flip up-down', false, { section: 'Transform' }),
+      numberOption('sc', 'Scale', 1, { section: 'Transform', min: 0.2, max: 4, step: 0.1, hint: 'Size relative to the game’s own (1 = as in the level).' }),
+      numberOption('r', 'Rotation', 0, { section: 'Transform', min: -180, max: 180, step: 15, unit: 'deg' }),
+      numberOption('a', 'Opacity', 1, { section: 'Appearance', min: 0.1, max: 1, step: 0.1 }),
     ];
   },
   rotate(value, by) {

@@ -53,6 +53,7 @@ export interface SimZone {
 export interface World {
   /** Moving platforms: solid, and they carry a player standing on them. */
   platforms?: Platform[];
+  zipMoversUnlocked?: boolean;
   /** Physics boxes at their starting positions. */
   physicsBoxes?: PhysicsBoxSpawn[];
   /** Whether the box overlaps any solid cell. */
@@ -175,7 +176,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   if (startedDash) {
     n.dashCooldown = P.dashFrames + P.dashCooldown;
     if (!groundRefill) n.airDashes = s.airDashes - 1;
-    const ay = (up ? 1 : 0) - (down ? 1 : 0);
+    const ay = P.omniDashUnlocked ? (up ? 1 : 0) - (down ? 1 : 0) : 0;
     if (dir === 0 && ay === 0) { n.vx = n.facing * P.dashSpeed; n.vy = 0; }
     else { const m = Math.hypot(dir, ay); n.vx = (dir / m) * P.dashSpeed; n.vy = (ay / m) * P.dashSpeed; }
   }
@@ -247,7 +248,8 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
       const touching = before[i].some(b => s.x + hw >= b.x - 0.5 && s.x - hw <= b.x + b.w + 0.5 && s.y <= b.y + b.h + 0.5 && s.y + H >= b.y - 0.5);
       const boxOnTop = boxes?.some(box => before[i].some(tile => ridesMover(box, tile))) === true;
       let boxTouchHandled = boxOnTop;
-      if (p.motion) {
+      if (world.zipMoversUnlocked === false) running = false;
+      else if (p.motion) {
         const mode = p.activation;
         if (mode === 'auto' || (mode === 'trigger' && !!p.group && s.moverSignals?.includes(p.group))
           || ((mode === 'player' || mode === 'either') && touching && !s.moverTouch?.[i])
@@ -401,15 +403,18 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     for (let i = 0; i < zones.length; i++) {
       if (!inside[i]) continue;
       const z = zones[i], entered = !(s.zin?.[i]);
-      if (entered && z.resetMovers) for (let j = 0; j < plats.length; j++) {
-        const p = plats[j];
-        if (!p.resetCourse) continue;
-        n.mt[j] = p.initial ?? 0;
-        n.moverActive![j] = false;
-        n.moverFinished![j] = false;
-        n.moverDirection![j] = 1;
-        n.moverReverseWait![j] = 0;
-        n.moverInitialWait![j] = p.initialWait ?? 0;
+      if (entered && z.resetMovers) {
+        if (n.boxes && world.physicsBoxes) n.boxes = boxStates(world.physicsBoxes, n.boxes, dashing, true);
+        for (let j = 0; j < plats.length; j++) {
+          const p = plats[j];
+          if (!p.resetCourse) continue;
+          n.mt[j] = p.initial ?? 0;
+          n.moverActive![j] = false;
+          n.moverFinished![j] = false;
+          n.moverDirection![j] = 1;
+          n.moverReverseWait![j] = 0;
+          n.moverInitialWait![j] = p.initialWait ?? 0;
+        }
       }
       if (entered && z.enterMoverGroup && (!z.moverOnce || !n.moverUsedZones[i])) {
         n.moverSignals.push(z.enterMoverGroup);

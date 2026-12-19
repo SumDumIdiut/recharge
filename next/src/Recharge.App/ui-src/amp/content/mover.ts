@@ -9,7 +9,7 @@ import { CELL, cellKey, parseKey, type Json } from '../core/types.js';
 import { quarterTileName, resolveCell, tileSet, TILESETS } from '../tiling.js';
 import { drawResolved } from '../tileart.js';
 import type { JsonSink } from './sink.js';
-import { ampLayer, groupOption, numberOption, type Brush, type ContentType, type DrawEnv, type OptionCtx, type OptionDef } from './types.js';
+import { ampLayer, groupOption, numberOption, sectionOptions as group, type Brush, type ContentType, type DrawEnv, type OptionCtx, type OptionDef } from './types.js';
 
 export const MOVERS = 'movers';
 
@@ -423,7 +423,6 @@ export const movers: ContentType = {
       key, label, type: 'bool', hint, get: (v) => norm(v)[key] ?? def,
       set: (v, x) => configured(norm(v), { [key]: !!x }),
     });
-    const group = (name: string, options: OptionDef[]): OptionDef[] => options.map(o => ({ ...o, section: name }));
     const timing = (key: 'time' | 'back', label: string, speed: boolean): OptionDef => ({
       key: key + (speed ? 'Speed' : 'Time'), label, type: 'number', min: speed ? 0.1 : 0.05, max: speed ? 100 : 600,
       step: speed ? 0.5 : 0.25, unit: speed ? 'cells/s' : 's',

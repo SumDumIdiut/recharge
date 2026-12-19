@@ -9,6 +9,7 @@ import { parseKey } from '../core/types.js';
 import { layerIdOf } from '../core/layers.js';
 import { parseCourseKey } from '../content/coursedata.js';
 import type { AmpEditor } from '../editor.js';
+import { playerRulesOf, setPlayerRule } from '../model.js';
 import { TOOLS, TOOL_GROUPS } from '../tools/index.js';
 import { openNodeCreator } from '../nodes/creator.js';
 import { addCustomNode, customNodes, isCustomNode, nodeById, removeCustomNode } from '../nodes/registry.js';
@@ -361,30 +362,60 @@ function importNodeFile(onDone: () => void): void {
   picker.click();
 }
 
-/** Player abilities of the map: the fields the game reads (`player`) and the playtest honours. */
+/** A section in the inspector, with the same native disclosure control used for movers. */
+function collapsibleSection(label: string, open = true): { details: HTMLDetailsElement; body: HTMLElement } {
+  const details = h('details', { className: 'amp-option-section' });
+  const body = h('div', { className: 'amp-options' });
+  details.open = open;
+  details.append(h('summary', { text: label }), body);
+  return { details, body };
+}
+
+/** Player abilities and starting conditions of the map. */
 export function rulesPanel(editor: AmpEditor, markDirty: () => void): Panel {
   const el = h('div', { className: 'amp-rules' }, h('div', { className: 'amp-group', text: 'Player rules' }));
-  const rules = (): Record<string, unknown> => ((editor.map.raw ||= {}).player ||= {}) as Record<string, unknown>;
-  const num = (label: string, key: string, title: string): HTMLInputElement => {
-    const input = h('input', { className: 'amp-num', attrs: { type: 'number', min: '0', max: '9', title, 'aria-label': label } });
-    input.addEventListener('input', () => { rules()[key] = Math.max(0, Math.min(9, +input.value || 0)); markDirty(); });
-    el.appendChild(h('label', { className: 'amp-row' }, h('span', { text: label }), input));
-    return input;
+  const movement = collapsibleSection('Movement');
+  const unlocks = collapsibleSection('Level mechanics');
+  const starting = collapsibleSection('Starting state');
+  el.append(movement.details, unlocks.details, starting.details);
+  const fields: Array<{ key: string; input: HTMLInputElement }> = [];
+  const num = (parent: HTMLElement, label: string, key: string, title: string, max?: number): void => {
+    const input = h('input', { className: 'amp-num', attrs: { type: 'number', min: '0', ...(max !== undefined ? { max: String(max) } : {}), title, 'aria-label': label } });
+    input.addEventListener('input', () => {
+      const value = Number(input.value);
+      if (!Number.isFinite(value)) return;
+      setPlayerRule(editor.map, key, Math.max(0, Math.min(max ?? Infinity, max === undefined ? value : Math.round(value))));
+      markDirty();
+    });
+    parent.appendChild(h('label', { className: 'amp-row' }, h('span', { text: label }), input));
+    fields.push({ key, input });
   };
-  const dashes = num('Dashes', 'dashes', 'Air dashes (0 = no dash)');
-  const jumps = num('Air jumps', 'airJumps', 'Extra jumps in the air');
-  const wall = h('input', { attrs: { type: 'checkbox', 'aria-label': 'Wall jump' } });
-  wall.addEventListener('change', () => { rules().wallJump = wall.checked; markDirty(); });
-  el.appendChild(h('label', { className: 'amp-row' }, h('span', { text: 'Wall jump' }), wall));
+  const check = (parent: HTMLElement, label: string, key: string, title: string): void => {
+    const input = h('input', { attrs: { type: 'checkbox', title, 'aria-label': label } });
+    input.addEventListener('change', () => { setPlayerRule(editor.map, key, input.checked); markDirty(); });
+    parent.appendChild(h('label', { className: 'amp-row' }, h('span', { text: label }), input));
+    fields.push({ key, input });
+  };
+  num(movement.body, 'Dashes', 'dashes', 'Air dashes (0 = no dash)', 9);
+  num(movement.body, 'Air jumps', 'airJumps', 'Extra jumps in the air', 9);
+  check(movement.body, 'Wall jump', 'wallJump', 'Allows wall jumping and wall sliding.');
+  check(movement.body, 'Block swap dash', 'blockSwap', 'Dashing switches the blue and orange blocks.');
+  check(movement.body, 'Omni dash', 'omniDash', 'Allows vertical and diagonal dashes.');
+  check(unlocks.body, 'Zip movers work', 'zipMovers', 'Unlocks zip movers at the start of the map.');
+  check(unlocks.body, 'Orbs work', 'refreshers', 'Unlocks the level\'s ability orbs.');
+  check(unlocks.body, 'Teleporters work', 'teleporters', 'Unlocks teleporters at the start of the map.');
+  check(starting.body, 'Personal light', 'personalLight', 'Lights the area around the player.');
+  num(starting.body, 'Starting cash', 'cash', 'Cash on a new save.');
   // The base level is not editable here: the map is its own self-contained level (the game plays the level's background behind it).
   el.appendChild(h('div', { className: 'amp-hint-line', title: 'Editing the real game level (its tiles, objects and courses) is not part of this editor yet', text: 'Maps here are standalone: the base game level is not shown or editable.' }));
   return {
     el,
     refresh() {
-      const p = (editor.map.raw?.player || {}) as Record<string, unknown>;
-      dashes.value = String(typeof p.dashes === 'number' ? p.dashes : 0);
-      jumps.value = String(typeof p.airJumps === 'number' ? p.airJumps : 0);
-      wall.checked = p.wallJump === true;
+      const p = playerRulesOf(editor.map);
+      for (const { key, input } of fields) {
+        if (input.type === 'checkbox') input.checked = p[key] === true;
+        else input.value = String(p[key] ?? 0);
+      }
     },
   };
 }
@@ -540,6 +571,7 @@ export function propertiesPanel(editor: AmpEditor): Panel {
   let sig = '';
   let controls: Array<{ def: OptionDef; read(v: unknown, ctx?: OptionCtx): void }> = [];
   const expanded = new Map<string, boolean>();
+  const rendered = new Map<string, HTMLDetailsElement>();
   return {
     el,
     refresh() {
@@ -556,14 +588,17 @@ export function propertiesPanel(editor: AmpEditor): Panel {
       const ctx: OptionCtx = sel ? { map: editor.map, layer: sel.layer, key: sel.key } : { map: editor.map };
       const hit = content?.brushOf(value);
       const defs = content ? content.options(value, ctx) : [];
-      const next = (sel ? 'S' + sel.layer + sel.key : 'B') + '|' + (content?.id || '') + '|' + defs.map((d) => d.key + (d.type === 'select' ? JSON.stringify(d.choices?.map((c) => c.value)) : '')).join(',');
+      const next = (sel ? 'S' + sel.layer + sel.key : 'B') + '|' + (content?.id || '') + '|' + (hit?.brush.id || '') + '|' + defs.map((d) => d.key + ':' + d.type + ':' + (d.section || '') + (d.type === 'select' ? JSON.stringify(d.choices?.map((c) => c.value)) : '')).join(',');
       title.textContent = sel ? 'Selected: ' + (hit?.brush.label || partLabel(sel.layer, sel.key) || content?.label) : 'Brush options: ' + (hit?.brush.label || content?.label || '');
       hint.textContent = sel ? 'Edit it here. Drag it with Select to move.' : defs.length ? 'What the next one you place will have.' : 'Nothing to set for this one.';
       del.hidden = !sel;
       if (next !== sig) {
         sig = next;
+        for (const [key, details] of rendered) expanded.set(key, details.open);
+        rendered.clear();
         list.textContent = '';
         const sections = new Map<string, HTMLElement>();
+        const sectionOf = (def: OptionDef): string => def.section || content?.label || 'General';
         controls = defs.map((def) => {
           const c = control(def, (v) => {
             const cur = editor.selected();
@@ -578,22 +613,20 @@ export function propertiesPanel(editor: AmpEditor): Panel {
               editor.setTool(tool);
             }
           });
-          let parent: HTMLElement = list;
-          if (def.section) {
-            if (!sections.has(def.section)) {
-              const details = h('details', { className: 'amp-option-section' });
-              const body = h('div', { className: 'amp-options' });
-              details.open = expanded.get(def.section) ?? (def.section !== 'Advanced');
-              details.addEventListener('toggle', () => expanded.set(def.section!, details.open));
-              details.append(h('summary', { text: def.section }), body);
-              list.appendChild(details);
-              sections.set(def.section, body);
-            }
-            parent = sections.get(def.section)!;
+          const section = sectionOf(def);
+          if (!sections.has(section)) {
+            const key = (content?.id || '') + '|' + section;
+            const { details, body } = collapsibleSection(section, expanded.get(key) ?? (section !== 'Advanced'));
+            list.appendChild(details);
+            sections.set(section, body);
+            rendered.set(key, details);
           }
-          parent.appendChild(c.el);
+          sections.get(section)!.appendChild(c.el);
           return { def, read: c.read };
         });
+        const groupDef = defs.find(def => def.key === 'group');
+        if (groupDef) sections.get(sectionOf(groupDef))!.appendChild(hiddenRow);
+        else el.insertBefore(hiddenRow, del);
       }
       for (const c of controls) c.read(value, ctx);
       const g = sel ? groupOfSel() : '';

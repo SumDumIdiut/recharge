@@ -107,7 +107,7 @@ public static string StartMarker(JObject player) => "v9 " + player.ToString(Form
         // The light is an ability too: on only if the map asks for it, and off again
         // after a map that had one. Pocket maps switch their own on in MapSpawn,
         // which is where the level's lights can't reach.
-        bool light = player["light"]?.Value<bool>() ?? false;
+        bool light = player["personalLight"]?.Value<bool>() ?? player["light"]?.Value<bool>() ?? false;
         mv.lightActive = light;
         if (light)
         {
@@ -175,9 +175,19 @@ public static string StartMarker(JObject player) => "v9 " + player.ToString(Form
                 if (obj["teleport"] != null) teleporters = true;
             }
         var player = def?.Player;
-        if (zips && (player?["zipMovers"]?.Value<bool>() ?? true)) Unlock(globalStats.globalUpgradeSet.zipMoversUnlocked);
-        if (refreshers && (player?["refreshers"]?.Value<bool>() ?? true)) Unlock(globalStats.globalUpgradeSet.unlockJiggleDrops);
-        if (teleporters && (player?["teleporters"]?.Value<bool>() ?? true)) Unlock(globalStats.globalUpgradeSet.unlockTeleporters);
+        if (zips && MapUnlockEnabled(player, "zipMovers", globalStats.globalUpgradeSet.zipMoversUnlocked)) Unlock(globalStats.globalUpgradeSet.zipMoversUnlocked);
+        if (refreshers && MapUnlockEnabled(player, "refreshers", globalStats.globalUpgradeSet.unlockJiggleDrops)) Unlock(globalStats.globalUpgradeSet.unlockJiggleDrops);
+        if (teleporters && MapUnlockEnabled(player, "teleporters", globalStats.globalUpgradeSet.unlockTeleporters)) Unlock(globalStats.globalUpgradeSet.unlockTeleporters);
+    }
+
+    private static bool MapUnlockEnabled(JObject player, string key, globalStats.globalUpgradeSet upgrade)
+    {
+        bool enabled = player?[key]?.Value<bool>() ?? true;
+        if (player?["upgrades"] is JObject upgrades)
+            foreach (var prop in upgrades.Properties())
+                if (Enum.TryParse(prop.Name, true, out globalStats.globalUpgradeSet which) && which == upgrade)
+                    enabled = prop.Value.Value<double>() != 0.0;
+        return enabled;
     }
 
     // The level's own refreshers only look at the refresher unlocks when they

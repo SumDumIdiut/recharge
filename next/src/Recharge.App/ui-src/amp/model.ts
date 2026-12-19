@@ -19,7 +19,38 @@ export { GATE_LIFT, SPAWN_LIFT, END_LIFT, START_LIFT } from './content/course.js
 export { AmpMap } from './core/map.js';
 
 export const FORMAT = 3;
-const DEFAULT_PLAYER: Json = { dashes: 0, airJumps: 0, wallJump: false, blockSwap: false, omniDash: false, zipMovers: false, refreshers: false, teleporters: true, cash: 100 };
+const DEFAULT_PLAYER: Json = { dashes: 0, airJumps: 0, wallJump: false, blockSwap: false, omniDash: false, zipMovers: true, refreshers: false, teleporters: true, cash: 100 };
+
+// Imported maps may specify these same rules through global upgrade and
+// currency dictionaries. The loader applies those entries last.
+const RULE_OVERRIDES = [
+  ['zipMovers', 'upgrades', 'zipMoversUnlocked', '16'], ['refreshers', 'upgrades', 'unlockJiggleDrops', '19'],
+  ['teleporters', 'upgrades', 'unlockTeleporters', '26'], ['cash', 'currencies', 'Cash', '0'],
+] as const;
+
+/** Old map files can omit individual rules, which the game fills in on load. */
+export function playerRulesOf(map: AmpMap): Json {
+  const raw = map.raw?.player as Json | undefined;
+  const defaults = raw ? { ...DEFAULT_PLAYER, dashes: 1, airJumps: 1, wallJump: true, refreshers: true, cash: 0 } : DEFAULT_PLAYER;
+  const rules: Json = { ...defaults, ...raw, personalLight: raw?.personalLight ?? (map.raw?.overlay ? raw?.light === true : true) };
+  for (const [key, group, name, number] of RULE_OVERRIDES) {
+    const dict = raw?.[group] as Json | undefined;
+    const entry = dict && Object.keys(dict).filter(k => k.toLowerCase() === name.toLowerCase() || k === number).at(-1);
+    if (entry && typeof dict![entry] === 'number') rules[key] = key === 'cash' ? Math.max(0, dict![entry] as number) : dict![entry] !== 0;
+  }
+  return rules;
+}
+
+export function setPlayerRule(map: AmpMap, key: string, value: boolean | number): void {
+  const rules = ((map.raw ||= {}).player ||= { ...DEFAULT_PLAYER }) as Json;
+  rules[key] = value;
+  for (const [rule, group, name, number] of RULE_OVERRIDES) {
+    if (rule !== key) continue;
+    const dict = rules[group] as Json | undefined;
+    const entry = dict && Object.keys(dict).filter(k => k.toLowerCase() === name.toLowerCase() || k === number).at(-1);
+    if (entry) dict![entry] = typeof value === 'boolean' ? (value ? Math.max(1, Number(dict![entry]) || 0) : 0) : value;
+  }
+}
 
 export function emptyMap(name = 'Untitled map'): AmpMap { return new AmpMap(name); }
 
@@ -37,7 +68,9 @@ export function toMapJson(map: AmpMap): Json {
   out.images = map.images.map((i) => i.name);
   out.customImages = Array.isArray(raw.customImages) ? raw.customImages : [];
   out.levelOrigin = Array.isArray(raw.levelOrigin) ? raw.levelOrigin : [0, 9];
-  out.player = { ...((raw.player as Json | undefined) ?? DEFAULT_PLAYER), ...sink.player };
+  // Content can request an unlock (e.g. a zip mover), but a map creator's
+  // explicitly configured starting rules take precedence.
+  out.player = { ...((raw.player as Json | undefined) ?? DEFAULT_PLAYER), ...sink.player, ...(raw.player as Json | undefined) };
   out.music = raw.music ?? 'level';
   out.background = raw.background ?? 'level';
   const { layers, mats } = sink.tileLayers();
