@@ -2,8 +2,26 @@ import { h } from '../dom.js';
 import { isSidebarCollapsed, setSidebarCollapsed, onSidebarChange } from '../shell.js';
 import { saveSettings } from './api.js';
 import { navAnimEnabled, setNavAnim } from './navAnim.js';
-import { panel, row, setSwitch, switchControl, type Section } from './ui.js';
+import { panel, row, setSwitch, sliderControl, switchControl, type Section } from './ui.js';
 import { backgroundSection } from './appearanceBackground.js';
+import { eventAudioSupported, eventMusicMuted, eventMusicVolume, setEventMusicMuted, setEventMusicVolume } from './eventMusic.js';
+
+/** The event-music controls (mute + volume). Empty when the host can't play audio at all. */
+function musicPanels(): HTMLElement[] {
+  if (!eventAudioSupported()) return [];
+  const play = switchControl('Play event music', !eventMusicMuted(), (next) => {
+    setEventMusicMuted(!next);
+    setSwitch(play, next);
+  });
+  const volume = sliderControl(eventMusicVolume(), (next) => setEventMusicVolume(next));
+  return [
+    panel(
+      { title: 'Music', icon: 'music' },
+      row('Event music', 'Play the seasonal soundtrack while an event theme (like Christmas) is active.', play),
+      row('Music volume', 'How loud the event soundtrack plays.', volume)
+    ),
+  ];
+}
 
 export function appearanceSection(): Section {
   // The theme is no longer picked here: it follows the running Recharge event, and any themepack is installed and
@@ -24,6 +42,7 @@ export function appearanceSection(): Section {
       row('Collapse sidebar', 'Show only icons in the sidebar. It also collapses by itself in narrow windows.', toggle),
       row('Animated navigation', 'Pages ease in as you move between them. Respects your system’s reduced-motion setting.', navAnim)
     ),
+    ...musicPanels(),
     ...background.nodes
   );
   node.style.display = 'flex';

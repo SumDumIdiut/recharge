@@ -7,7 +7,8 @@ import { onThemeChange } from './theme.js';
 
 const SRC = 'assets/rechargemas.mp3';
 const MUTE_KEY = 'recharge.event.music.muted';
-const VOLUME = 0.35;
+const VOLUME_KEY = 'recharge.event.music.volume';
+const DEFAULT_VOLUME = 0.35;
 
 let audio: HTMLAudioElement | null = null;
 let toggle: HTMLButtonElement | null = null;
@@ -31,11 +32,26 @@ function isChristmas(): boolean {
 }
 
 function isMuted(): boolean {
-  try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; }
+  // Muted by default: the Christmas track never autoplays. The corner toggle (which writes '0') turns it on.
+  try { return localStorage.getItem(MUTE_KEY) !== '0'; } catch { return true; }
 }
 
 function setMuted(value: boolean): void {
   try { localStorage.setItem(MUTE_KEY, value ? '1' : '0'); } catch { /* the choice just isn't remembered */ }
+}
+
+/** The saved playback volume (0..1), clamped. Defaults to a gentle background level. */
+function getVolume(): number {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY);
+    if (raw === null) return DEFAULT_VOLUME;
+    const v = Number(raw);
+    return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_VOLUME;
+  } catch { return DEFAULT_VOLUME; }
+}
+
+function setVolume(value: number): void {
+  try { localStorage.setItem(VOLUME_KEY, String(value)); } catch { /* the choice just isn't remembered */ }
 }
 
 /** Two beamed notes with sound waves (playing), or the same notes struck through and dimmed (muted). */
@@ -81,7 +97,7 @@ function ensureAudio(): HTMLAudioElement {
   if (audio) return audio;
   audio = new Audio();
   audio.loop = true;
-  audio.volume = VOLUME;
+  audio.volume = getVolume();
   audio.preload = 'auto';
   return audio;
 }
@@ -179,4 +195,37 @@ function sync(): void {
 export function initEventMusic(): void {
   onThemeChange(sync);
   sync();
+}
+
+// ---- Settings panel API ----
+// A music control in Settings (Appearance) shares the same saved mute / volume as the corner toggle,
+// so changing either keeps them in step and takes effect on the playing track right away.
+
+/** Whether the host can play audio at all (false disables the Settings control). */
+export function eventAudioSupported(): boolean {
+  return audioSupported();
+}
+
+/** Current event-music volume as a 0..1 value, for the Settings slider. */
+export function eventMusicVolume(): number {
+  return getVolume();
+}
+
+/** Set the event-music volume (0..1); applies to the playing track immediately. */
+export function setEventMusicVolume(value: number): void {
+  const v = Math.min(1, Math.max(0, value));
+  setVolume(v);
+  if (audio) audio.volume = v;
+}
+
+/** Whether the event music is currently muted, for the Settings toggle. */
+export function eventMusicMuted(): boolean {
+  return isMuted();
+}
+
+/** Mute / unmute from Settings: starts or stops the track and keeps the corner toggle in step. */
+export function setEventMusicMuted(muted: boolean): void {
+  setMuted(muted);
+  if (muted) stop(); else if (isChristmas()) tryPlay();
+  renderToggle();
 }

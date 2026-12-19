@@ -573,16 +573,17 @@ function ampableMap(item: Item): boolean {
   return item.kind === 'maps' && !!item.installed && !!item.installed.folder;
 }
 
-/** A map you made here and never uploaded (no hub link): it lives only on disk, so it can be deleted straight from its card. */
-function deletableLocalMap(item: Item): boolean {
-  return item.local && item.kind === 'maps' && !!item.installed && !!item.installed.folder;
+/** Any installed map (made here or installed from the hub) can be deleted straight from its card. Hub maps are
+ * uninstalled by id (library.remove); local maps are removed by folder (library.removeFolder). Both keep a backup. */
+function deletableMap(item: Item): boolean {
+  return item.kind === 'maps' && !!item.installed && !!item.installed.folder;
 }
 
 /** Builds one grid cell (a plain or queueable card) and tags it with its key and look-signature for reconciliation. */
 function buildCell(item: Item): HTMLElement {
   const key = itemKey(item);
   const ampable = ampableMap(item);
-  const deletable = deletableLocalMap(item);
+  const deletable = deletableMap(item);
   const cell = (!canQueue(item) && !queue.has(key) && !deletable && !ampable)
     ? itemCard(item)
     : selectableCard(item, {
@@ -594,7 +595,7 @@ function buildCell(item: Item): HTMLElement {
       onToggle: () => toggleQueued(item),
       onInstall: () => void runItems([item]),
       onAmplifier: ampable ? () => go('#/amp/' + encodeURIComponent(item.installed!.folder!)) : undefined,
-      onDelete: deletable ? () => confirmDeleteLocalMap(item) : undefined,
+      onDelete: deletable ? () => confirmDeleteMap(item) : undefined,
       busy: queueRunning,
     });
   cell.dataset.key = key;
@@ -602,19 +603,22 @@ function buildCell(item: Item): HTMLElement {
   return cell;
 }
 
-/** Ask before deleting a created-but-not-uploaded map, then remove its folder (backed up, so it can be restored). */
-function confirmDeleteLocalMap(item: Item): void {
+/** Ask before deleting an installed map, then remove it (backed up, so it can be restored). A hub map is uninstalled by
+ * its id; a map you made here is removed by its folder. */
+function confirmDeleteMap(item: Item): void {
   const folder = item.installed?.folder;
   if (!folder) return;
+  const linked = !!item.installed?.linked;
   const overlay = modal({
     title: 'Delete map',
-    body: h('p', { text: 'Delete "' + item.name + '"? It is removed from your maps. A backup is kept, so you can get it back.' }),
+    body: h('p', { text: 'Delete "' + item.name + '"? ' + (linked ? 'It is removed from your installed maps.' : 'It is removed from your maps.') + ' A backup is kept, so you can get it back.' }),
     actions: [
       { label: 'Cancel' },
       {
         label: 'Delete', kind: 'danger',
         onClick: () => {
-          void call('library.removeFolder', { kind: 'maps', folder }).then(
+          const op = linked ? call('library.remove', { kind: 'maps', id: item.id }) : call('library.removeFolder', { kind: 'maps', folder });
+          void op.then(
             () => {
               toast('Deleted ' + item.name + ' (a backup is kept)', 'success');
               clearCache();

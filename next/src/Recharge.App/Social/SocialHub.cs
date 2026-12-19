@@ -117,7 +117,7 @@ namespace Recharge.App.Social
         {
             if (!SocialPaths.IsValid(path)) throw new ArgumentException("social path must start with /api/", nameof(path));
             string verb = string.IsNullOrEmpty(method) ? "GET" : method.Trim().ToUpperInvariant();
-            if (verb != "GET" && verb != "POST" && verb != "PUT" && verb != "DELETE") throw new ArgumentException("unsupported HTTP method", nameof(method));
+            if (verb != "GET" && verb != "POST" && verb != "PUT" && verb != "DELETE" && verb != "PATCH") throw new ArgumentException("unsupported HTTP method", nameof(method));
             string? token = _o.Token();
             if (string.IsNullOrEmpty(token)) throw new InvalidOperationException("not logged in");
 

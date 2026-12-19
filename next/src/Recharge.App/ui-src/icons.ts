@@ -150,6 +150,11 @@ const ICONS: Record<string, Shape[]> = {
     { tag: 'circle', attrs: { cx: '12', cy: '12', r: '8.5' } },
     { tag: 'path', attrs: { d: 'M12 11v5.5M12 7.5h.01' } },
   ],
+  music: [
+    { tag: 'path', attrs: { d: 'M9 17V5l11-2v12' } },
+    { tag: 'circle', attrs: { cx: '6', cy: '17', r: '3' } },
+    { tag: 'circle', attrs: { cx: '17', cy: '15', r: '3' } },
+  ],
   folder: [
     { tag: 'path', attrs: { d: 'M3.5 7a2 2 0 0 1 2-2h3.3a2 2 0 0 1 1.4.6L11.5 7h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z' } },
   ],

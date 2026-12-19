@@ -868,16 +868,18 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
   border: 1px solid var(--border-hi); border-radius: var(--radius); background: var(--surface-2); color: var(--green); cursor: pointer;
 }
 .card-install:hover { background: var(--green); color: #0c1a10; border-color: var(--green); }
-.card-delete {
-  position: absolute; right: 10px; bottom: 10px; z-index: 2; display: grid; place-items: center; width: 34px; height: 30px; padding: 0;
-  border: 1px solid var(--border-hi); border-radius: var(--radius); background: var(--surface-2); color: var(--danger, #e5695f); cursor: pointer;
-}
-.card-delete:hover { background: var(--danger, #e5695f); color: #1a0c0c; border-color: var(--danger, #e5695f); }
+/* Map action buttons sit top-right over the thumbnail: Amplifier at the edge, Delete just to its left. This keeps them
+   clear of the install/update button (bottom-right) and the status badge (in the body). */
 .card-amp {
   position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; place-items: center; width: 34px; height: 30px; padding: 0;
   border: 1px solid var(--border-hi); border-radius: var(--radius); background: var(--surface-2); color: var(--text); cursor: pointer;
 }
 .card-amp:hover { background: var(--green); color: #0c1a10; border-color: var(--green); }
+.card-delete {
+  position: absolute; top: 8px; right: 48px; z-index: 2; display: grid; place-items: center; width: 34px; height: 30px; padding: 0;
+  border: 1px solid var(--border-hi); border-radius: var(--radius); background: var(--surface-2); color: var(--danger, #e5695f); cursor: pointer;
+}
+.card-delete:hover { background: var(--danger, #e5695f); color: #1a0c0c; border-color: var(--danger, #e5695f); }
 .queue-bar {
   position: sticky; bottom: 12px; z-index: 6; display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 8px 12px;
   border: 1px solid var(--border-hi); border-radius: var(--radius); background: var(--surface-2); box-shadow: var(--shadow-2);
