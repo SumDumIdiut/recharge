@@ -1,7 +1,7 @@
 /** Build the simulation world from the editor's map: solid cells, spike boxes, the end gate. */
 import { solidAt } from '../content/blocks.js';
 import { COURSE, END_BOX, END_LIFT, START_BOX, START_LIFT, RESET_BOX, RESET_LIFT, courses, gate, gatePoint } from '../content/course.js';
-import { MOVERS, activationOf, cycleSeconds, initialSeconds, limitStep, norm, offsetAlong, progressAt, tilesOf } from '../content/mover.js';
+import { MOVERS, activationOf, cycleSeconds, initialSeconds, limitStep, norm, offsetAlong, progressAt, tilesOf, zipMomentum } from '../content/mover.js';
 import { boxMotion, PHYSICS_BOXES, physicsBoxAt } from '../content/physicsBoxes.js';
 import { eachLayer } from '../core/layers.js';
 import { VINE, parseVine, vineBoxes } from '../content/vines.js';
@@ -148,7 +148,7 @@ export function buildWorld(map: AmpMap): World {
       const m = norm(value);
       const o = parseKey(key);
       platforms.push({
-        auto: m.auto, boxStarts: m.boxStarts === true, look: m,
+        auto: m.auto, boxStarts: m.boxStarts === true, look: m, momentum: zipMomentum(m),
         ...(m.motion ? {
           motion: m.motion, activation: activationOf(m), group: m.group,
           initial: initialSeconds(m) * 60, initialWait: m.startProgress ? m.pause * 60 : 0, carryBoxes: m.carryBoxes !== false, pushBoxes: m.pushBoxes !== false,

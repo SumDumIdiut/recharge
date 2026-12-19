@@ -17,6 +17,7 @@ internal class MapManager : MonoBehaviour
 
     // The map loaded right now, or null in Base Game.
     public static string CurrentMapId => Instance?._world?.MapId;
+    internal static MapWorld CurrentWorld => Instance?._world;
 
     // Raised once a map load is over: built, or given up on. The door transition opens on it.
     public static event Action MapReady;

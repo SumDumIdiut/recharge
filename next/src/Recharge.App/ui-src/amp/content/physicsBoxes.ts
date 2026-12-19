@@ -9,7 +9,11 @@ const DEFAULT_PERCENT = 100;
 const MIN_PERCENT = 25;
 const MAX_PERCENT = 200;
 
-export interface BoxMotionOptions { walkPush?: boolean; wallSlidePush?: boolean; pushSpeed?: number; dashLaunch?: boolean; launchForce?: number; refreshAbilities?: boolean; respawnOnRestart?: boolean }
+export interface BoxMotionOptions {
+  walkPush?: boolean; wallSlidePush?: boolean; pushSpeed?: number; dashLaunch?: boolean; launchForce?: number; refreshAbilities?: boolean; respawnOnRestart?: boolean;
+  mass?: number; boxTransfer?: boolean; launchPlayer?: boolean; impactStrength?: number;
+  inheritJump?: boolean; inheritStrength?: number; bounciness?: number;
+}
 interface BoxSettings extends BoxMotionOptions { widthTiles?: number; heightTiles?: number; group?: string }
 type SizeKey = 'widthTiles' | 'heightTiles';
 type MotionKey = 'pushSpeed' | 'launchForce';
@@ -39,6 +43,15 @@ const OPTIONS = [
     boolOption('dashLaunch', 'Dash can launch', true),
     percentOption('launchForce', 'Launch force', 'Scales the launch speed and upward lift of a dash.'),
   ]),
+  ...sectionOptions('Momentum', [
+    numberOption('mass', 'Mass', 1, { min: 0.1, max: 100, step: 0.1 }),
+    boolOption('boxTransfer', 'Transfer momentum between boxes', true, { hint: 'Both boxes must allow transfer. They remain solid when transfer is disabled.' }),
+    boolOption('launchPlayer', 'Box can launch player', false),
+    numberOption('impactStrength', 'Player impact strength', 100, { min: 0, max: 300, step: 10, unit: '%', hint: 'Scales the momentum transferred to the player when a moving box hits them.' }),
+    boolOption('inheritJump', 'Player inherits momentum on jump', false),
+    numberOption('inheritStrength', 'Jump inheritance', 100, { min: 0, max: 300, step: 10, unit: '%' }),
+    numberOption('bounciness', 'Bounciness', 0, { min: 0, max: 100, step: 5, unit: '%' }),
+  ]),
   ...sectionOptions('Behaviour', [
     boolOption('refreshAbilities', 'Refresh abilities', false, { hint: 'Refills wall jumps, air jumps and dashes when the player touches the side or stands on top.' }),
     boolOption('respawnOnRestart', 'Respawn on death or restart', false, { hint: 'Returns the box to its placed position when the player dies or enters a course start or reset gate.' }),
@@ -50,6 +63,10 @@ export function boxMotion(value: unknown): BoxMotionOptions {
   const box = value as BoxMotionOptions | undefined;
   const pushSpeed = percent(box?.pushSpeed);
   const launchForce = percent(box?.launchForce);
+  const mass = motionNumber(box?.mass, 1, 0.1, 100);
+  const impactStrength = motionNumber(box?.impactStrength, 100, 0, 300);
+  const inheritStrength = motionNumber(box?.inheritStrength, 100, 0, 300);
+  const bounciness = motionNumber(box?.bounciness, 0, 0, 100);
   return {
     ...(box?.walkPush === false ? { walkPush: false } : {}),
     ...(box?.wallSlidePush === true ? { wallSlidePush: true } : {}),
@@ -58,7 +75,18 @@ export function boxMotion(value: unknown): BoxMotionOptions {
     ...(launchForce !== DEFAULT_PERCENT ? { launchForce } : {}),
     ...(box?.refreshAbilities === true ? { refreshAbilities: true } : {}),
     ...(box?.respawnOnRestart === true ? { respawnOnRestart: true } : {}),
+    ...(mass !== 1 ? { mass } : {}),
+    ...(box?.boxTransfer === false ? { boxTransfer: false } : {}),
+    ...(box?.launchPlayer === true ? { launchPlayer: true } : {}),
+    ...(impactStrength !== 100 ? { impactStrength } : {}),
+    ...(box?.inheritJump === true ? { inheritJump: true } : {}),
+    ...(inheritStrength !== 100 ? { inheritStrength } : {}),
+    ...(bounciness !== 0 ? { bounciness } : {}),
   };
+}
+
+export function motionNumber(value: unknown, fallback: number, min: number, max: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
 export function physicsBoxAt(x: number, y: number, value: unknown) {

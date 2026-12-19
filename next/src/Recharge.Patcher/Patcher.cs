@@ -296,6 +296,7 @@ namespace Recharge.Patcher
             if (LoaderHasCourseHooks(loaderPath)) PatchCourseHooks(module, bootstrap);
             PatchZipMotion(module, bootstrap, loaderPath);
             PatchBoxSurface(module, bootstrap, loaderPath);
+            PatchMomentum(module, bootstrap, loaderPath);
             using var output = new MemoryStream();
             module.Write(output);
             return output.ToArray();

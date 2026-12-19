@@ -37,6 +37,19 @@ internal sealed class MapZipBoxes : MonoBehaviour
     internal bool CarryBoxes = true;
     internal bool PushBoxes = true;
     private MapZipMotion _motion;
+    private bool _inheritPlayer = true;
+    private bool _inheritJump = true;
+    private bool _inheritWallJump = true;
+    private bool _inheritWalkOff = true;
+    private Vector2 _inheritance = Vector2.one;
+    private float _playerImpact;
+    private Movement _playerImpactContact;
+    internal float BoxInheritance { get; private set; }
+    private float _boxImpact;
+    private readonly HashSet<MapPhysicsBox> _impactContacts = new HashSet<MapPhysicsBox>();
+    private readonly HashSet<MapPhysicsBox> _directPushes = new HashSet<MapPhysicsBox>();
+    internal MapWorld World => _world;
+    internal Vector2 Velocity => MotionVelocity?.GetValue(_mover) is Vector2 velocity ? velocity : Vector2.zero;
 
     public static void Attach(MapWorld world, PlatformMover mover, JObject zip)
     {
@@ -49,6 +62,17 @@ internal sealed class MapZipBoxes : MonoBehaviour
         interaction._surfaces = mover.GetComponentsInChildren<Collider2D>(true);
         interaction._boxStarts = zip["auto"]?.Value<bool>() != true && zip["boxStarts"]?.Value<bool>() == true;
         interaction._startDelay = Mathf.Max(0f, zip["pauseMove"]?.Value<float>() ?? 0f);
+        if (zip["momentum"] is JObject momentum)
+        {
+            interaction._inheritPlayer = momentum["inheritPlayer"]?.Value<bool>() != false;
+            interaction._inheritJump = momentum["inheritJump"]?.Value<bool>() != false;
+            interaction._inheritWallJump = momentum["inheritWallJump"]?.Value<bool>() != false;
+            interaction._inheritWalkOff = momentum["inheritWalkOff"]?.Value<bool>() != false;
+            interaction._inheritance = new Vector2(MapMomentum.Percent(momentum["inheritHorizontal"]), MapMomentum.Percent(momentum["inheritVertical"]));
+            if (momentum["launchPlayer"]?.Value<bool>() == true) interaction._playerImpact = MapMomentum.Percent(momentum["playerImpactStrength"]);
+            if (momentum["inheritBox"]?.Value<bool>() == true) interaction.BoxInheritance = MapMomentum.Percent(momentum["boxInheritStrength"]);
+            if (momentum["launchBox"]?.Value<bool>() == true) interaction._boxImpact = MapMomentum.Percent(momentum["boxImpactStrength"]);
+        }
 
         var ground = world.RealTilemap("ground");
         int boxLayer = ground != null ? 1 << ground.gameObject.layer : 0;
@@ -133,10 +157,39 @@ internal sealed class MapZipBoxes : MonoBehaviour
         _hadRider = false;
         _startAt = -1f;
         _localBounds = null;
+        ResetMomentum();
+    }
+
+    internal void ResetMomentum()
+    {
+        _impactContacts.Clear();
+        _playerImpactContact = null;
+        if (_world == null) return;
+        foreach (var box in _world.PhysicsBoxes)
+            if (box != null) box.ClearCarrier(this);
+    }
+
+    internal Vector2 Inherit(Vector2 velocity, bool wall, bool walkingOff)
+    {
+        if (!_inheritPlayer || (walkingOff ? !_inheritWalkOff : wall ? !_inheritWallJump : !_inheritJump)) return Vector2.zero;
+        return _inheritance == Vector2.one ? velocity : Vector2.Scale(velocity, _inheritance);
+    }
+
+    private void OnCollisionEnter2D(Collision2D collision)
+    {
+        if (_playerImpact <= 0f || _playerImpactContact != null) return;
+        if (MapMomentum.ImpactPlayer(collision, Velocity, _playerImpact, false).sqrMagnitude > 0f)
+            _playerImpactContact = collision.collider.GetComponentInParent<Movement>();
     }
 
     private void FixedUpdate()
     {
+        if (_impactContacts.Count > 0) _impactContacts.RemoveWhere(box => !IsActive(box) || !Touches(box));
+        if (_playerImpactContact != null)
+        {
+            var collider = MapPhysicsBox.GetPlayerCollider(_playerImpactContact);
+            if (!MapPhysicsBox.PlayerIsActive(_playerImpactContact) || collider == null || !Touches(collider.bounds)) _playerImpactContact = null;
+        }
         if (!_boxStarts) return;
         bool rider = _world.PhysicsBoxes.Exists(box => IsActive(box) && RidesPlatform(box));
         if (rider && !_hadRider && CanStart()) _startAt = Time.fixedTime + _startDelay;
@@ -168,6 +221,27 @@ internal sealed class MapZipBoxes : MonoBehaviour
     }
 
     internal bool HasBoxOnTop() => _world.PhysicsBoxes.Exists(box => IsActive(box) && RidesPlatform(box));
+
+    internal bool Supports(MapPhysicsBox box)
+    {
+        if (!CarryBoxes || !isActiveAndEnabled) return false;
+        if (RidesPlatform(box)) return true;
+        // A rider can be on another box. Follow the stack down to the actual platform.
+        foreach (var other in _world.PhysicsBoxes)
+            if (other != box && IsActive(other) && other.Collider.bounds.center.y < box.Collider.bounds.center.y
+                && Rides(box, other.Collider.bounds) && Supports(other)) return true;
+        return false;
+    }
+
+    private bool Touches(MapPhysicsBox box) => Touches(box.Collider.bounds);
+
+    private bool Touches(Bounds bounds)
+    {
+        bounds.Expand(Contact * 4f);
+        foreach (var surface in _surfaces)
+            if (surface.isActiveAndEnabled && !surface.isTrigger && surface.attachedRigidbody == _body && Overlaps2D(bounds, surface.bounds)) return true;
+        return false;
+    }
 
     // Broad check in world space before casting any of the mover's individual tiles.
     // The footprint is stored relative to the mover so floating-origin shifts are harmless.
@@ -281,6 +355,7 @@ internal sealed class MapZipBoxes : MonoBehaviour
         var direction = delta / distance;
         _travel.Clear();
         _riders.Clear();
+        _directPushes.Clear();
         foreach (var box in _world.PhysicsBoxes)
         {
             if (!IsActive(box) || box.Body.linearVelocity.y > Contact) continue;
@@ -311,6 +386,7 @@ internal sealed class MapZipBoxes : MonoBehaviour
                 {
                     if (!_riders.Contains(box) && !PushBoxes && distance - hit.distance > MinTravel) return false;
                     AddTravel(box, distance - hit.distance);
+                    if (distance - hit.distance > MinTravel) _directPushes.Add(box);
                 }
             }
         }
@@ -360,7 +436,16 @@ internal sealed class MapZipBoxes : MonoBehaviour
             }
         }
         foreach (var entry in _travel)
-            entry.Key.MoveWithZip(direction * entry.Value, _riders.Contains(entry.Key));
+        {
+            var box = entry.Key;
+            bool riding = _riders.Contains(box);
+            box.MoveWithZip(direction * entry.Value, riding, this);
+            if (_boxImpact > 0f && !riding && _directPushes.Contains(box) && _impactContacts.Add(box))
+            {
+                float closing = Vector2.Dot(delta / Time.fixedDeltaTime - box.Body.linearVelocity, direction);
+                if (closing > 0f) box.Body.linearVelocity += direction * (closing * _boxImpact);
+            }
+        }
         return true;
     }
 }

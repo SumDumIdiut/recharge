@@ -54,6 +54,7 @@ internal class MapWorld
     public double BoxPlayerContactStep = double.NegativeInfinity;
     public readonly List<MapZipMotion> ZipMotions = new List<MapZipMotion>();
     public Movement ZipPlayer;
+    internal readonly MapMomentum Momentum = new MapMomentum();
     public int ZipLayers;
     // Placed objects and free spikes with their place in the editor's stack.
     public readonly List<(int order, GameObject go)> Stacked = new List<(int, GameObject)>();

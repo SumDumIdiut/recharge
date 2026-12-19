@@ -44,6 +44,17 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     private Vector2 _zipDelta;
     private bool _zipRiding;
     private Vector2 _zipMotion;
+    private bool _boxTransfer;
+    private bool _launchPlayer;
+    private float _impactStrength;
+    internal bool InheritJump { get; private set; }
+    internal float InheritStrength { get; private set; }
+    private float _bounce;
+    private PhysicsMaterial2D _material;
+    private Vector2 _beforeContact;
+    private double _momentumStep = double.NegativeInfinity;
+    private MapZipBoxes _carrier;
+    private Vector2 _carrierVelocity;
 
     public static void Spawn(MapWorld world, JObject obj)
     {
@@ -84,6 +95,22 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         physics._launchForce = Multiplier(obj["launchForce"]);
         physics._respawnOnRestart = obj["respawnOnRestart"]?.Type == JTokenType.Boolean && obj["respawnOnRestart"].Value<bool>();
         physics._spawnPoint = spawnPoint;
+        body.mass = MapMomentum.Number(obj["mass"], 1f, 0.1f, 100f);
+        physics._boxTransfer = IsEnabled(obj["boxTransfer"]);
+        physics._launchPlayer = obj["launchPlayer"]?.Type == JTokenType.Boolean && obj["launchPlayer"].Value<bool>();
+        physics._impactStrength = MapMomentum.Percent(obj["impactStrength"]);
+        physics.InheritJump = obj["inheritJump"]?.Type == JTokenType.Boolean && obj["inheritJump"].Value<bool>();
+        physics.InheritStrength = MapMomentum.Percent(obj["inheritStrength"]);
+        physics._bounce = MapMomentum.Number(obj["bounciness"], 0f, 0f, 100f) / 100f;
+        if (physics._bounce > 0f)
+        {
+            physics._material = new PhysicsMaterial2D("Recharge box")
+            {
+                friction = collider.friction, frictionCombine = collider.frictionCombine,
+                bounciness = physics._bounce, bounceCombine = PhysicsMaterialCombine2D.Maximum,
+            };
+            collider.sharedMaterial = physics._material;
+        }
         if (world.ZipPlayer == null) world.ZipPlayer = MapUpgrades.GamePlayer();
         physics.ConfigurePlayerImpulses(world.ZipPlayer);
 
@@ -164,7 +191,25 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     {
         ConfigurePlayerImpulses(World?.ZipPlayer);
         if (_launchedBy != null && !_launchedBy.dashActive) _launchedBy = null;
+        PrepareMomentum();
         MapBoxPlayerContacts.Step(World);
+    }
+
+    private void PrepareMomentum()
+    {
+        if (_momentumStep == Time.fixedTimeAsDouble) return;
+        _momentumStep = Time.fixedTimeAsDouble;
+        if (_carrier != null && !HasZipRide)
+        {
+            if (!_carrier.isActiveAndEnabled) ClearCarrier(_carrier);
+            else if (_carrier.Supports(this)) _carrierVelocity = Vector2.zero;
+            else
+            {
+                _body.linearVelocity += _carrierVelocity * _carrier.BoxInheritance;
+                ClearCarrier(_carrier);
+            }
+        }
+        _beforeContact = MomentumVelocity;
     }
 
     internal static void RespawnForRestart(MapWorld world)
@@ -185,6 +230,9 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         _zipStep = double.NegativeInfinity;
         _zipDelta = _zipMotion = Vector2.zero;
         _zipRiding = false;
+        _carrier = null;
+        _carrierVelocity = _beforeContact = Vector2.zero;
+        _momentumStep = double.NegativeInfinity;
         _launchedBy = null;
         _respawnStep = Time.fixedTimeAsDouble;
         if (_body.simulated && gameObject.activeInHierarchy) _body.WakeUp();
@@ -199,12 +247,23 @@ internal sealed class MapPhysicsBox : MonoBehaviour
 
     internal Vector2 MotionThisStep(float dt)
     {
+        // The player contact sweep may inspect this box before its own FixedUpdate.
+        PrepareMomentum();
         if (HasZipRide) return _zipMotion;
         var velocity = _body.linearVelocity + Physics2D.gravity * (_body.gravityScale * dt);
         return velocity * dt / (1f + _body.linearDamping * dt);
     }
 
-    internal void MoveWithZip(Vector2 delta, bool riding)
+    internal Vector2 MomentumVelocity => HasZipRide ? _zipMotion / Time.fixedDeltaTime : _body.linearVelocity;
+
+    internal void ClearCarrier(MapZipBoxes carrier)
+    {
+        if (_carrier != carrier) return;
+        _carrier = null;
+        _carrierVelocity = Vector2.zero;
+    }
+
+    internal void MoveWithZip(Vector2 delta, bool riding, MapZipBoxes carrier)
     {
         if (_zipStep == Time.fixedTimeAsDouble) return;
         _zipStep = Time.fixedTimeAsDouble;
@@ -221,6 +280,12 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         // Keep any independent sideways motion (e.g. the player's walk push),
         // and settle downward motion against the supporting surface.
         float dt = Time.fixedDeltaTime;
+        if (carrier.BoxInheritance > 0f)
+        {
+            _carrier = carrier;
+            _carrierVelocity = delta / dt;
+        }
+        else if (_carrier != null) ClearCarrier(_carrier);
         var velocity = _body.linearVelocity;
         velocity.y = Mathf.Max(0f, velocity.y);
         velocity /= 1f + _body.linearDamping * dt;
@@ -229,10 +294,50 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         _body.MovePosition(_body.position + _zipMotion);
     }
 
-    private void OnDestroy() => World?.PhysicsBoxes.Remove(this);
+    private void OnDestroy()
+    {
+        World?.PhysicsBoxes.Remove(this);
+        if (_material != null) Destroy(_material);
+    }
 
-    private void OnCollisionEnter2D(Collision2D collision) => PushFromContact(collision);
-    private void OnCollisionStay2D(Collision2D collision) => PushFromContact(collision);
+    private void OnDisable()
+    {
+        _carrier = null;
+        _carrierVelocity = Vector2.zero;
+    }
+
+    private void OnCollisionEnter2D(Collision2D collision)
+    {
+        ReceiveBoxMomentum(collision);
+        if (_launchPlayer && _respawnStep != Time.fixedTimeAsDouble)
+        {
+            var impulse = MapMomentum.ImpactPlayer(collision, _beforeContact, _body.mass / (_body.mass + 1f) * (1f + _bounce) * _impactStrength, true);
+            if (!HasZipRide && impulse.sqrMagnitude > 0f) _body.linearVelocity -= impulse / _body.mass;
+        }
+        PushFromContact(collision);
+    }
+
+    private void OnCollisionStay2D(Collision2D collision)
+    {
+        ReceiveBoxMomentum(collision);
+        PushFromContact(collision);
+    }
+
+    private void ReceiveBoxMomentum(Collision2D collision)
+    {
+        var other = collision.rigidbody != null ? collision.rigidbody.GetComponent<MapPhysicsBox>() : null;
+        if (other == null || (_boxTransfer && other._boxTransfer)) return;
+        // Keep the solid contact response, but discard speed gained from another box.
+        var velocity = _body.linearVelocity;
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            var normal = collision.GetContact(i).normal;
+            float previous = Vector2.Dot(_beforeContact, normal);
+            float gained = Vector2.Dot(velocity, normal) - Mathf.Max(previous, -previous * _bounce);
+            if (gained > 0f) velocity -= normal * gained;
+        }
+        _body.linearVelocity = velocity;
+    }
 
     private void PushFromContact(Collision2D collision)
     {

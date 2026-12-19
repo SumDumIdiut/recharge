@@ -33,8 +33,8 @@
  *   - Apex horizontal bonus: Velocity.x += jumpApexSpeedBonus*dir*10 while at the apex.
  *   - Coyote 5 frames, dash 10 frames, dash cooldown 0.3 s, wall-jump lock 0.1 s (game values).
  *
- * The momentum vector (dash boosts, wall bounces, moving-platform carry; momentumDecay/flatMomentumDecay) is the one
- * system the editor folds into plain velocity rather than modelling separately - see the 'plausible' notes.
+ * Dash boosts and wall bounces are folded into plain velocity. Platform and box momentum transfers use a separate
+ * decaying vector in step.ts, approximating the native controller's momentum decay at the editor's frame rate.
  *
  * Units: level units (a cell is 32) and fixed frames (60 per second); y is up.
  */

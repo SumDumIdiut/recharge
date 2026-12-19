@@ -1,5 +1,7 @@
 import type { PhysicsBox } from './physicsBoxes.js';
+import { touches } from './physicsBoxes.js';
 import type { Box } from './step.js';
+import type { ZipMomentumOptions } from '../content/mover.js';
 
 const CONTACT = 0.1;
 const TIE = 0.001;
@@ -38,12 +40,15 @@ function sweep(from: Box, to: Box, dx: number, dy: number): number {
 }
 
 /** Test the entire move before changing a box. A jam leaves both the boxes and the mover's clock where they were. */
-export function moveBoxesWithMover(boxes: readonly PhysicsBox[], before: readonly Box[], after: readonly Box[], blocked: (box: Box) => boolean, carry = true, push = true): boolean {
+export function moveBoxesWithMover(boxes: readonly PhysicsBox[], before: readonly Box[], after: readonly Box[], blocked: (box: Box) => boolean, carry = true, push = true,
+  momentum?: ZipMomentumOptions, index = -1): boolean {
   if (!boxes.length || !before.length) return true;
+  for (const box of boxes) if (box.zipImpact === index && !before.some(tile => touches(tile, box))) delete box.zipImpact;
   const dx = after[0].x - before[0].x, dy = after[0].y - before[0].y;
   if (dx === 0 && dy === 0) return true;
   const riding = boxes.map(box => before.some(tile => ridesMover(box, tile)));
   const start = boxes.map((box, i) => riding[i] ? 0 : before.reduce((hit, tile) => Math.min(hit, sweep(tile, box, dx, dy)), 1));
+  const direct = [...start];
   if (start.some((t, i) => t < 1 && (riding[i] ? !carry : !push))) return false;
   // Carry stacked boxes and propagate a push through boxes that touch each other.
   for (let pass = 1; pass < boxes.length; pass++) {
@@ -60,6 +65,7 @@ export function moveBoxesWithMover(boxes: readonly PhysicsBox[], before: readonl
         const at = t + (1 - t) * hit;
         if (at >= start[j]) continue;
         start[j] = at;
+        if (rider) riding[j] = true;
         changed = true;
       }
     }
@@ -78,6 +84,15 @@ export function moveBoxesWithMover(boxes: readonly PhysicsBox[], before: readonl
     if (start[i] >= 1) continue;
     boxes[i].x += (1 - start[i]) * dx;
     boxes[i].y += (1 - start[i]) * dy;
+    const box = boxes[i];
+    if (riding[i] && index >= 0) {
+      box.carrier = index; box.carrierMoved = true;
+      box.carryVx = (1 - start[i]) * dx; box.carryVy = (1 - start[i]) * dy;
+    } else if (momentum?.launchBox && direct[i] < 1 && box.zipImpact !== index) {
+      const length = Math.hypot(dx, dy), x = dx / length, y = dy / length;
+      const speed = Math.max(0, length - box.vx * x - box.vy * y) * (momentum.boxImpactStrength ?? 100) / 100;
+      box.vx += x * speed; box.vy += y * speed; box.zipImpact = index;
+    }
   }
   return true;
 }

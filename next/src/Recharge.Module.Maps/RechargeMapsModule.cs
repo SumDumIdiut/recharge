@@ -20,6 +20,8 @@ public sealed class RechargeMapsModule : IBuiltinModule, IRechargeMod
         MapZipBoxes.Wrap(motion, mover);
     public static bool NativeBoxSurface(Movement player, Collider2D collider, bool standing, bool wasBox) =>
         MapPhysicsBox.NonRefillingContact(player, collider, standing, wasBox);
+    public static bool NativeBoxJumpMomentum(Movement player, bool useHistory) => MapMomentum.BoxJump(player, useHistory);
+    public static Vector2 NativePlatformMomentum(Movement player, Vector2 velocity, bool useHistory) => MapMomentum.PlatformJump(player, velocity, useHistory);
 
     public string Id => MapRules.ModuleId;
     public string Name => "Navigator";

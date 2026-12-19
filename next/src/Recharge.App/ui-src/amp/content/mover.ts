@@ -9,6 +9,7 @@ import { CELL, cellKey, parseKey, type Json } from '../core/types.js';
 import { quarterTileName, resolveCell, tileSet, TILESETS } from '../tiling.js';
 import { drawResolved } from '../tileart.js';
 import type { JsonSink } from './sink.js';
+import { motionNumber } from './physicsBoxes.js';
 import { ampLayer, groupOption, numberOption, sectionOptions as group, type Brush, type ContentType, type DrawEnv, type OptionCtx, type OptionDef } from './types.js';
 
 export const MOVERS = 'movers';
@@ -16,7 +17,27 @@ export const MOVERS = 'movers';
 /** Where the game's zip mover lives in the level (copied from here) - the same source every map made by the old Amplifier names. */
 export const ZIP_SOURCE = { path: 'Courses/course 10/DisableBits/ZipMover (5)', srcX: 32495.9, srcY: 6181.3 };
 
-export interface Mover {
+export interface ZipMomentumOptions {
+  inheritPlayer?: boolean; inheritHorizontal?: number; inheritVertical?: number;
+  inheritJump?: boolean; inheritWallJump?: boolean; inheritWalkOff?: boolean;
+  launchPlayer?: boolean; playerImpactStrength?: number;
+  inheritBox?: boolean; boxInheritStrength?: number; launchBox?: boolean; boxImpactStrength?: number;
+}
+
+export function zipMomentum(m: ZipMomentumOptions): ZipMomentumOptions {
+  return {
+    inheritPlayer: m.inheritPlayer !== false,
+    inheritHorizontal: motionNumber(m.inheritHorizontal, 100, 0, 300),
+    inheritVertical: motionNumber(m.inheritVertical, 100, 0, 300),
+    inheritJump: m.inheritJump !== false, inheritWallJump: m.inheritWallJump !== false,
+    inheritWalkOff: m.inheritWalkOff !== false,
+    launchPlayer: m.launchPlayer === true, playerImpactStrength: motionNumber(m.playerImpactStrength, 100, 0, 300),
+    inheritBox: m.inheritBox === true, boxInheritStrength: motionNumber(m.boxInheritStrength, 100, 0, 300),
+    launchBox: m.launchBox === true, boxImpactStrength: motionNumber(m.boxImpactStrength, 100, 0, 300),
+  };
+}
+
+export interface Mover extends ZipMomentumOptions {
   dx: number; dy: number; w: number; h: number;
   time: number; back: number; auto: boolean; boxStarts?: boolean; pause: number; pauseBack: number;
   look: string; group?: string;
@@ -399,7 +420,7 @@ function checkpointPath(m: Mover): Mover {
 const move = (m: Mover, patch: Partial<Mover>): Mover => ({ ...m, ...patch });
 const set = (key: keyof Mover, label: string, def: number, extra: Partial<OptionDef>): OptionDef => ({
   ...numberOption(key, label, def, extra),
-  get: (v) => norm(v)[key],
+  get: (v) => norm(v)[key] ?? def,
   set: (v, x) => move(norm(v), { [key]: Number(x) } as Partial<Mover>),
 });
 
@@ -422,6 +443,9 @@ export const movers: ContentType = {
     const check = (key: keyof Mover, label: string, def: boolean, hint?: string): OptionDef => ({
       key, label, type: 'bool', hint, get: (v) => norm(v)[key] ?? def,
       set: (v, x) => configured(norm(v), { [key]: !!x }),
+    });
+    const momentumCheck = (key: keyof ZipMomentumOptions, label: string, def: boolean): OptionDef => ({
+      ...check(key, label, def), set: (v, x) => move(norm(v), { [key]: !!x }),
     });
     const timing = (key: 'time' | 'back', label: string, speed: boolean): OptionDef => ({
       key: key + (speed ? 'Speed' : 'Time'), label, type: 'number', min: speed ? 0.1 : 0.05, max: speed ? 100 : 600,
@@ -519,6 +543,22 @@ export const movers: ContentType = {
         choose('obstruction', 'Box obstruction', [['stop', 'Wait until clear'], ['reverse', 'Reverse direction']],
           v => norm(v).obstruction ?? 'stop', (v, x) => configured(norm(v), { obstruction: x as Mover['obstruction'] })),
       ]),
+      ...group('Player momentum', [
+        momentumCheck('inheritPlayer', 'Inherit momentum', true),
+        set('inheritHorizontal', 'Horizontal inheritance', 100, { min: 0, max: 300, step: 10, unit: '%', hint: '100% uses the game’s normal horizontal momentum transfer.' }),
+        set('inheritVertical', 'Vertical inheritance', 100, { min: 0, max: 300, step: 10, unit: '%', hint: '100% uses the game’s normal vertical momentum transfer.' }),
+        momentumCheck('inheritJump', 'On jump', true),
+        momentumCheck('inheritWallJump', 'On wall jump', true),
+        momentumCheck('inheritWalkOff', 'On leaving platform', true),
+        momentumCheck('launchPlayer', 'Launch on impact', false),
+        set('playerImpactStrength', 'Impact strength', 100, { min: 0, max: 300, step: 10, unit: '%' }),
+      ]),
+      ...group('Box momentum', [
+        momentumCheck('inheritBox', 'Inherit when leaving platform', false),
+        set('boxInheritStrength', 'Inheritance strength', 100, { min: 0, max: 300, step: 10, unit: '%' }),
+        momentumCheck('launchBox', 'Launch on impact', false),
+        set('boxImpactStrength', 'Impact strength', 100, { min: 0, max: 300, step: 10, unit: '%' }),
+      ]),
       ...group('Advanced', [check('resetDeath', 'Reset on death', false), check('resetCourse', 'Reset on course restart', false)]),
     ];
   },
@@ -586,6 +626,7 @@ export const movers: ContentType = {
               },
               pauseMove: m.pause, pauseReturn: m.pauseBack,
             } : {}),
+            momentum: zipMomentum(m),
             ...(art ? { art } : {}),
           },
           ...(m.group ? { group: m.group } : {}),

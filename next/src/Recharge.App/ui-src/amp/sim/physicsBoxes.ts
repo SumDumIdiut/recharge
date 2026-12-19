@@ -3,7 +3,11 @@ import { BASE_PHYSICS } from './physics.js';
 import type { Box } from './step.js';
 
 export type PhysicsBoxSpawn = Box & BoxMotionOptions & { group?: string };
-export interface PhysicsBox extends Box { spawn: PhysicsBoxSpawn; vx: number; vy: number; launched: boolean }
+export interface PhysicsBox extends Box {
+  spawn: PhysicsBoxSpawn; vx: number; vy: number; launched: boolean;
+  carrier?: number; carryVx?: number; carryVy?: number; carrierMoved?: boolean;
+  zipImpact?: number; playerImpact?: boolean;
+}
 type Blocked = (box: Box) => boolean;
 
 // Convert the loader's units per second to the playtest's units per frame.
@@ -12,6 +16,7 @@ const DASH_SPEED = 1650 / 60;
 const DASH_LIFT = 285 / 60;
 
 export const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+export const touches = (a: Box, b: Box): boolean => overlaps({ x: a.x - 0.2, y: a.y - 0.2, w: a.w + 0.4, h: a.h + 0.4 }, b);
 
 /** Find the contact point in short steps so a fast fall or dash cannot cross a collider. */
 function slide(box: PhysicsBox, axis: 'x' | 'y', delta: number, blocked: Blocked): boolean {
@@ -38,21 +43,51 @@ function slide(box: PhysicsBox, axis: 'x' | 'y', delta: number, blocked: Blocked
 /** A run owns its boxes; the map's placements and the previous frame stay untouched. */
 export function boxStates(spawns: readonly PhysicsBoxSpawn[], previous: readonly PhysicsBox[], continuingDash: boolean, restarting = false): PhysicsBox[] {
   return spawns.map((spawn, i): PhysicsBox => previous[i]?.spawn === spawn && !(restarting && spawn.respawnOnRestart === true)
-    ? { ...previous[i], launched: continuingDash && previous[i].launched }
+    ? { ...previous[i], carrierMoved: false, launched: continuingDash && previous[i].launched }
     : { ...spawn, spawn, vx: 0, vy: 0, launched: false });
 }
 
-export function stepBoxes(boxes: readonly PhysicsBox[], blocked: Blocked, player: Box, timeScale: number): void {
+export function stepBoxes(boxes: readonly PhysicsBox[], blocked: Blocked, player: Box, timeScale: number,
+  impactPlayer?: (axis: 'x' | 'y', velocity: number) => void, playerOnGround = false): void {
   // Settle lower boxes before the boxes resting on them.
   for (const box of [...boxes].sort((a, b) => a.y - b.y)) {
-    const hits = (b: Box): boolean => blocked(b) || overlaps(b, player) || boxes.some((o) => o !== box && overlaps(b, o));
-    if (slide(box, 'x', box.vx * timeScale, hits)) box.vx = 0;
+    if (!touches(box, player)) box.playerImpact = false;
+    const advance = (axis: 'x' | 'y', speed: 'vx' | 'vy'): void => {
+      const incoming = box[speed];
+      let other: PhysicsBox | undefined, hitPlayer = false;
+      const hits = (b: Box): boolean => {
+        if (blocked(b)) return true;
+        if (overlaps(b, player)) { hitPlayer = true; return true; }
+        const hit = boxes.find(o => o !== box && overlaps(b, o));
+        if (hit) other = hit;
+        return !!hit;
+      };
+      if (!slide(box, axis, incoming * timeScale, hits)) return;
+      const bounce = (box.spawn.bounciness ?? 0) / 100;
+      box[speed] = -incoming * bounce;
+      if (other) {
+        const target = other as PhysicsBox;
+        const a = box.spawn.mass ?? 1, b = target.spawn.mass ?? 1;
+        const relative = incoming - target[speed];
+        if (relative * incoming > 0 && box.spawn.boxTransfer !== false && target.spawn.boxTransfer !== false) {
+          const impulse = relative * (1 + Math.max(bounce, (target.spawn.bounciness ?? 0) / 100)) / (1 / a + 1 / b);
+          box[speed] = incoming - impulse / a;
+          target[speed] += impulse / b;
+        }
+      } else if (hitPlayer && box.spawn.launchPlayer && !box.playerImpact && !(axis === 'y' && incoming > 0 && playerOnGround)) {
+        const mass = box.spawn.mass ?? 1;
+        const impulse = incoming * mass / (mass + 1) * (1 + bounce) * (box.spawn.impactStrength ?? 100) / 100;
+        impactPlayer?.(axis, impulse);
+        box[speed] = incoming - impulse / mass;
+        box.playerImpact = true;
+      }
+    };
+    advance('x', 'vx');
     box.vx /= 1 + timeScale / 60;
     box.vy = Math.max(-BASE_PHYSICS.fallMax, box.vy - BASE_PHYSICS.gravity * timeScale);
-    if (slide(box, 'y', box.vy * timeScale, hits)) {
-      if (box.vy < 0) box.vx = Math.sign(box.vx) * Math.max(0, Math.abs(box.vx) - BASE_PHYSICS.gravity * timeScale * 0.4);
-      box.vy = 0;
-    }
+    const falling = box.vy < 0;
+    advance('y', 'vy');
+    if (falling && box.vy >= 0) box.vx = Math.sign(box.vx) * Math.max(0, Math.abs(box.vx) - BASE_PHYSICS.gravity * timeScale * 0.4);
   }
 }
 

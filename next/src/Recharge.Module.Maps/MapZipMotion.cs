@@ -203,6 +203,7 @@ internal sealed class MapZipMotion : MonoBehaviour
     public void ResetMotion()
     {
         if (_body == null) return;
+        _boxes.ResetMomentum();
         _clock = InitialClock();
         _initialWait = _startProgress > 0f ? _waitStart : 0f;
         _direction = 1;

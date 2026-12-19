@@ -143,6 +143,10 @@ export class Playtest {
       if (this.world.physicsBoxes?.length) this.state.boxes = boxStates(this.world.physicsBoxes, old.boxes ?? [], false, true);
       const platforms = this.world.platforms ?? [];
       const keep = (i: number) => platforms[i].motion && !(died ? platforms[i].resetDeath : platforms[i].resetCourse);
+      for (const box of this.state.boxes ?? []) {
+        if (box.carrier !== undefined && !keep(box.carrier)) { delete box.carrier; box.carryVx = box.carryVy = 0; }
+        if (box.zipImpact !== undefined && !keep(box.zipImpact)) delete box.zipImpact;
+      }
       this.state.mt = platforms.map((p, i) => keep(i) ? old.mt?.[i] ?? p.initial ?? 0 : p.initial ?? 0);
       this.state.moverDirection = platforms.map((_p, i) => keep(i) ? old.moverDirection?.[i] ?? 1 : 1);
       this.state.moverActive = platforms.map((_p, i) => keep(i) && old.moverActive?.[i] === true || false);

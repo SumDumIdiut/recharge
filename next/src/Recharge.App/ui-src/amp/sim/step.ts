@@ -1,8 +1,9 @@
 /** The integrator: step(state, input, world) -> state, exactly one fixed frame, pure and deterministic. No DOM, no clocks. */
 import { BASE_PHYSICS, type Physics } from './physics.js';
-import { boxStates, launchBox, overlaps, pushBox, stepBoxes, type PhysicsBox, type PhysicsBoxSpawn } from './physicsBoxes.js';
+import { boxStates, launchBox, overlaps, pushBox, stepBoxes, touches, type PhysicsBox, type PhysicsBoxSpawn } from './physicsBoxes.js';
 import { moveBoxesWithMover, ridesMover } from './moverBoxes.js';
 import { stepUpgrades, type UpgradeWorld, type UpgradeState } from './upgrades.js';
+import type { ZipMomentumOptions } from '../content/mover.js';
 
 const CELL = 32;
 
@@ -17,6 +18,7 @@ export interface Platform {
   motion?: 'pingpong' | 'oneway' | 'loop'; activation?: 'auto' | 'player' | 'box' | 'either' | 'trigger' | 'occupied';
   group?: string; initial?: number; initialWait?: number; carryBoxes?: boolean; pushBoxes?: boolean; refreshAbilities?: boolean;
   reverse?: boolean; resetDeath?: boolean; resetCourse?: boolean;
+  momentum?: ZipMomentumOptions;
   limitClock?(from: number, to: number): number;
 }
 
@@ -97,6 +99,10 @@ export interface SimState {
   moverInitialWait?: number[];
   moverUsedZones?: boolean[];
   moverSignals?: string[];
+  momentumX?: number; momentumY?: number;
+  platformHistory?: { index: number; x: number; y: number; frame: number }[];
+  inheritedPlatform?: { x: number; y: number; frame: number };
+  moverImpact?: boolean[];
   /** Physics boxes after this frame's collisions. */
   boxes?: PhysicsBox[];
   /** Which zones the player was inside last frame, so a crossing-in fires an enter effect once (indexed by world.zones). */
@@ -183,6 +189,8 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   const jumpReleased = s.jumpHeld && !jump;
   n.jumpHeld = jump;
   n.jumpBuffer = jumpPressed ? P.jumpBuffer : Math.max(0, s.jumpBuffer - 1);
+  let jumpKind: 'jump' | 'wall' | undefined;
+  let momentumX = (s.momentumX ?? 0) * 0.96, momentumY = (s.momentumY ?? 0) * 0.96;
   n.coyote = s.onGround ? P.coyote : Math.max(0, s.coyote - 1);
   // the wall-jump input lock runs down every frame; while it is active, horizontal input is ignored so the kick carries
   const wallLocked = s.wallLock > 0;
@@ -233,10 +241,10 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     if (wallJumpUnlocked && !s.onGround && s.wall !== 0 && s.vy < 0 && ((s.wall < 0 && left) || (s.wall > 0 && right))) n.vy = Math.max(n.vy, -P.wallSlide);
 
     if (n.jumpBuffer > 0) {
-      if (s.onGround || s.coyote > 0) { n.vy = P.jumpVel; n.jumpBuffer = 0; n.coyote = 0; n.onGround = false; }
+      if (s.onGround || s.coyote > 0) { n.vy = P.jumpVel; n.jumpBuffer = 0; n.coyote = 0; n.onGround = false; jumpKind = 'jump'; }
       else if (wallJumpUnlocked && s.wall !== 0 && n.wallJumps > 0) {
         // the game kicks off the wall at full run speed, with a modest upward boost and an input lock
-        n.vy = P.wallJumpY; n.vx = -s.wall * P.wallJumpX; n.facing = (-s.wall) as -1 | 1; n.jumpBuffer = 0; n.wallLock = P.wallLockFrames;
+        n.vy = P.wallJumpY; n.vx = -s.wall * P.wallJumpX; n.facing = (-s.wall) as -1 | 1; n.jumpBuffer = 0; n.wallLock = P.wallLockFrames; jumpKind = 'wall';
         n.wallJumps--;
       }
       // air jump (the game zeroes a downward Velocity.y first, then sets it toward airJumpForce; lerps halfway when already rising)
@@ -251,11 +259,30 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   // Advance each platform only after its boxes can move, then carry the player.
   const plats = world.platforms ?? [];
   const hw = P.width / 2, H = P.height;
+  const jumpBox = jumpKind && s.boxes?.find(box => box.spawn.inheritJump && (jumpKind === 'jump'
+    ? Math.abs(s.y - box.y - box.h) <= 1.5 && s.x + hw > box.x && s.x - hw < box.x + box.w
+    : touches(box, startBox)));
   let bx = s.x, by = s.y;
   const groupVisible = (group?: string): boolean => !group || (s.upgrades?.groups?.[group] ?? !world.upgrades?.hiddenGroups.includes(group));
   const allBoxes = world.physicsBoxes?.length ? boxStates(world.physicsBoxes, s.boxes ?? [], s.dashFrames > 0) : undefined;
   const boxes = allBoxes?.filter(b => groupVisible(b.spawn.group));
   let pb: Box[][] = [];
+  let ridingPlatform = -1;
+  let platformDelta: [number, number] = [0, 0];
+  const history = (s.platformHistory ?? []).filter(sample => n.f - sample.frame <= 9);
+  const inheritPlatform = (index: number, x: number, y: number, kind: 'jump' | 'wall' | 'walk'): void => {
+    const config = plats[index]?.momentum;
+    if (config?.inheritPlayer === false || (kind === 'jump' && config?.inheritJump === false)
+      || (kind === 'wall' && config?.inheritWallJump === false) || (kind === 'walk' && config?.inheritWalkOff === false)) return;
+    x *= (config?.inheritHorizontal ?? 100) / 100; y *= (config?.inheritVertical ?? 100) / 100;
+    const previous = n.inheritedPlatform;
+    if (previous && n.f - previous.frame < 30) {
+      if (Math.hypot(previous.x, previous.y) >= Math.hypot(x, y)) return;
+      momentumX -= previous.x; momentumY -= previous.y;
+    }
+    momentumX += x; momentumY += y;
+    n.inheritedPlatform = { x, y, frame: n.f };
+  };
   if (plats.length) {
     const old = plats.map((p, i) => s.mt?.[i] ?? p.initial ?? 0);
     const mt: number[] = [], boxTouch: boolean[] = [], touch: boolean[] = [];
@@ -295,7 +322,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
         const after = p.boxAt(c);
         const blocked = (box: Box): boolean => world.solidHits(box.x, box.y, box.w, box.h)
           || pb.some((tiles, j) => j !== i && tiles.some(tile => overlaps(box, tile)));
-        if (!boxes || moveBoxesWithMover(boxes, before[i], after, blocked, p.carryBoxes !== false, p.pushBoxes !== false)) {
+        if (!boxes || moveBoxesWithMover(boxes, before[i], after, blocked, p.carryBoxes !== false, p.pushBoxes !== false, p.momentum, i)) {
           pb[i] = after;
           if (p.motion && ((dir > 0 && c >= p.cycle) || (dir < 0 && c <= 0))) {
             if (p.motion === 'oneway') { running = false; done = true; }
@@ -318,15 +345,41 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     n.moverFinished = finished;
     n.moverReverseWait = reverseWait;
     n.moverInitialWait = initialWait;
+    n.moverImpact = [];
+    for (let i = 0; i < plats.length; i++) {
+      const b = before[i][0], a = pb[i][0];
+      if (!a || !b) continue;
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const riding = before[i].some(onBox);
+      const wall = s.wall !== 0 && before[i].some(tile => touches(tile, startBox));
+      if (riding || wall) history.push({ index: i, x: dx, y: dy, frame: n.f });
+      const contact = pb[i].some(tile => touches(tile, startBox));
+      n.moverImpact[i] = contact;
+      if (!contact || s.moverImpact?.[i] || riding || !plats[i].momentum?.launchPlayer) continue;
+      // The leading face of a moving platform supplies the impact, once per contact.
+      const tile = pb[i].find(t => touches(t, startBox))!;
+      const gapX = Math.min(tile.x + tile.w - startBox.x, startBox.x + startBox.w - tile.x);
+      const gapY = Math.min(tile.y + tile.h - startBox.y, startBox.y + startBox.h - tile.y);
+      const strength = (plats[i].momentum?.playerImpactStrength ?? 100) / 100;
+      if (gapX < gapY && dx * (s.x - tile.x - tile.w / 2) > 0) momentumX += dx * strength;
+      else if (gapY <= gapX && dy * (s.y + H / 2 - tile.y - tile.h / 2) > 0) momentumY += dy * strength;
+    }
     for (let i = 0; i < plats.length; i++) {
       // the platform the player rides: every tile of it moves as one, so one tile's delta carries the player
       const bi = before[i].findIndex(onBox);
       if (bi < 0) continue;
       const b = before[i][Math.max(0, bi)], a = pb[i][Math.max(0, bi)];
+      ridingPlatform = i; platformDelta = [a.x - b.x, a.y - b.y];
       const cx = s.x + (a.x - b.x), cy = a.y + a.h;
       if (!world.solidHits(cx - hw, cy, P.width, H)) { bx = cx; by = cy; }
       break;
     }
+  }
+  n.platformHistory = history;
+  if (jumpKind && history.length && !(jumpBox && ridingPlatform < 0)) {
+    const latest = history[history.length - 1];
+    const best = history.filter(sample => sample.index === latest.index).reduce((a, b) => Math.hypot(a.x, a.y) >= Math.hypot(b.x, b.y) ? a : b);
+    inheritPlatform(best.index, best.x, best.y, jumpKind);
   }
   const platHit = (x: number, y: number, w: number, h: number): Box | null => {
     for (const boxes of pb) for (const b of boxes) if (x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h) return b;
@@ -335,7 +388,30 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   const platRefills = (tile: Box | null): boolean => tile !== null && plats[pb.findIndex(tiles => tiles.includes(tile))]?.refreshAbilities !== false;
   const blocked = (b: Box): boolean => world.solidHits(b.x, b.y, b.w, b.h) || platHit(b.x, b.y, b.w, b.h) !== null;
   if (boxes) {
-    stepBoxes(boxes, blocked, { x: bx - hw, y: by, w: P.width, h: H }, slow);
+    const supports = (box: PhysicsBox, index: number): boolean => pb[index]?.some(tile => ridesMover(box, tile)) === true ||
+      boxes.some(other => other !== box && other.y < box.y && ridesMover(box, other) && supports(other, index));
+    for (const box of boxes) {
+      if (box.carrier !== undefined && !box.carrierMoved) {
+        const index = box.carrier;
+        if (!pb[index]?.length) { delete box.carrier; box.carryVx = box.carryVy = 0; }
+        else if (supports(box, index)) box.carryVx = box.carryVy = 0;
+        else {
+          const config = plats[index]?.momentum;
+          const scale = config?.inheritBox ? (config.boxInheritStrength ?? 100) / 100 : 0;
+          box.vx += (box.carryVx ?? 0) * scale; box.vy += (box.carryVy ?? 0) * scale;
+          delete box.carrier; box.carryVx = box.carryVy = 0;
+        }
+      }
+    }
+    if (jumpBox && ridingPlatform < 0) {
+      const strength = (jumpBox.spawn.inheritStrength ?? 100) / 100;
+      momentumX += (jumpBox.vx + (jumpBox.carryVx ?? 0)) * strength;
+      momentumY += (jumpBox.vy + (jumpBox.carryVy ?? 0)) * strength;
+    }
+    stepBoxes(boxes, blocked, { x: bx - hw, y: by, w: P.width, h: H }, slow, (axis, velocity) => {
+      if (startedDash || s.dashFrames > 0) return;
+      if (axis === 'x') momentumX += velocity; else momentumY += velocity;
+    }, s.onGround);
     n.boxes = allBoxes;
   }
   else if (s.boxes) delete n.boxes;
@@ -343,7 +419,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     boxes?.find((b) => overlaps({ x, y, w, h }, b));
   // move one axis at a time; on a hit, rest flush against the cell edge (falling short of it would leave a gap that grows with speed).
   // a slow-mo zone scales this frame's travel (not the stored velocity, so leaving the zone resumes full speed).
-  const mvx = n.vx * slow, mvy = n.vy * slow;
+  const mvx = (n.vx + momentumX) * slow, mvy = (n.vy + momentumY) * slow;
   const dashing = startedDash || s.dashFrames > 0;
   let refillBox = false;
   let nx = bx + mvx;
@@ -390,8 +466,8 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   if (hit) {
     if (dashing && verticalBox && (mvy < 0 ? by >= hit.y + hit.h - 1.5 : mvy > 0 && by + H <= hit.y + 1.5))
       launchBox(verticalBox, mvx, mvy);
-    if (n.vy <= 0 && by >= hit.y + hit.h - 1.5) { ny = hit.y + hit.h; onGround = true; n.vy = 0; }
-    else if (n.vy > 0 || by + H <= hit.y + 1.5) { ny = hit.y - H; if (n.vy > 0) n.vy = 0; }
+    if (mvy <= 0 && by >= hit.y + hit.h - 1.5) { ny = hit.y + hit.h; onGround = true; n.vy = 0; }
+    else if (mvy > 0 || by + H <= hit.y + 1.5) { ny = hit.y - H; if (n.vy > 0) n.vy = 0; }
     else { ny = hit.y + hit.h; onGround = true; n.vy = 0; }
     if (onGround && ny === hit.y + hit.h) {
       const refillTop = verticalBox?.spawn.refreshAbilities === true;
@@ -400,6 +476,16 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     }
   }
   n.x = nx; n.y = ny; n.onGround = onGround;
+  if (Math.abs(nx - bx - mvx) > 0.01) momentumX = 0;
+  if (Math.abs(ny - by - mvy) > 0.01) momentumY = 0;
+  if (!jumpKind && !dashing) {
+    const leaving = ridingPlatform >= 0 ? ridingPlatform : n.moverTouch?.findIndex((contact, i) => contact && !pb[i].some(tile => touches(tile, playerBox(n, P))) ) ?? -1;
+    if (leaving >= 0 && !pb[leaving].some(tile => touches(tile, playerBox(n, P)))) {
+      const sample = history.findLast(item => item.index === leaving && item.frame === n.f);
+      inheritPlatform(leaving, sample?.x ?? platformDelta[0], sample?.y ?? platformDelta[1], 'walk');
+    }
+  }
+  n.momentumX = momentumX; n.momentumY = momentumY;
   n.groundRefills = onGround && groundRefills;
 
   const box = playerBox(n, P);
@@ -431,6 +517,11 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
         for (let j = 0; j < plats.length; j++) {
           const p = plats[j];
           if (!p.resetCourse) continue;
+          for (const box of n.boxes ?? []) {
+            if (box.carrier === j) { delete box.carrier; box.carryVx = box.carryVy = 0; }
+            if (box.zipImpact === j) delete box.zipImpact;
+          }
+          n.platformHistory = n.platformHistory?.filter(sample => sample.index !== j);
           n.mt[j] = p.initial ?? 0;
           n.moverActive![j] = false;
           n.moverFinished![j] = false;
