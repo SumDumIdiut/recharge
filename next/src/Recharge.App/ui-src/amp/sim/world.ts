@@ -16,6 +16,7 @@ import { CELL, parseKey } from '../core/types.js';
 import { mapBounds, playerRulesOf } from '../model.js';
 import type { Box, Platform, SimZone, World } from './step.js';
 import { buildUpgrades } from './upgrades.js';
+import { TRADE_TRIGGERS, canTradeNode, signalName } from '../content/trade.js';
 
 /** game units/sec -> sim units/frame (60 fps). */
 const VEL = 1 / 60;
@@ -46,6 +47,9 @@ function applyEffect(z: SimZone, id: string, cx: number, cy: number, g: Getters)
     case 'slowmo': z.insideSlow = g.num('timeScale', 0.5); return true;
     case 'zoom': z.insideZoom = g.num('size', 1.5); return true;
     case 'message': z.enterMessage = { text: g.str('text', 'Hello!'), seconds: g.num('seconds', 3) }; return true;
+    case 'show': case 'hide': case 'toggle': case 'showGroup': case 'hideGroup': case 'toggleGroup':
+      if (!z.tradeSignal) return false;
+      z.enterGroupAction = { group: g.str('group'), action: id.startsWith('show') ? 'show' : id.startsWith('hide') ? 'hide' : 'toggle' }; return true;
     default: return false;
   }
 }
@@ -62,28 +66,30 @@ function buildZones(map: AmpMap): SimZone[] {
     }
   }
   // triggers: wind uses wx/wy, the rest use their own field names mapped to the shared vx/vy/tx/ty/speed... keys
-  for (const { data } of eachLayer(map, TRIGGERS)) {
+  for (const { data, id } of eachLayer(map, TRIGGERS)) {
     for (const [key, value] of data) {
       const t = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
       const kind = typeof t.kind === 'string' ? t.kind : '';
       const c = parseKey(key), cx = c.x * CELL + CELL / 2, cy = c.y * CELL + CELL / 2;
       const w = numOf(t.w, 256), h = numOf(t.h, 256);
-      const z: SimZone = { box: { x: cx - w / 2, y: cy - h / 2, w, h }, ...(kind === 'startZip' && t.once === true ? { moverOnce: true } : {}) };
+      const signal = TRADE_TRIGGERS.has(kind) ? signalName(t.tradeSignal) : '';
+      const z: SimZone = { box: { x: cx - w / 2, y: cy - h / 2, w, h }, ...(kind === 'startZip' && t.once === true ? { moverOnce: true } : {}), ...(signal ? { tradeSignal: signal, tradeReceiver: id + ':' + key, tradeOnce: t.once === true || kind === 'move' } : {}) };
       const g: Getters = {
         num: (k, d = 0) => (kind === 'wind' && k === 'vx' ? numOf(t.wx, d) : kind === 'wind' && k === 'vy' ? numOf(t.wy, d) : numOf(t[k], d)),
         bool: (k) => t[k] === true,
         str: (k, d = '') => (typeof t[k] === 'string' ? (t[k] as string) : d),
       };
-      if (applyEffect(z, kind, cx, cy, g)) out.push(z);
+      if (applyEffect(z, kind, cx, cy, g) || signal) out.push(z);
     }
   }
   // node zones: each behaviour the sim understands, with its params resolved (option-bound or literal)
-  for (const { data } of eachLayer(map, NODES)) {
+  for (const { data, id } of eachLayer(map, NODES)) {
     for (const [key, value] of data) {
       const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
       const m: NodeManifest | undefined = typeof v.nodeId === 'string' ? nodeById(v.nodeId) : undefined;
       const col = m?.build.collider;
-      if (!m || !col || col.trigger === false || col.shape === 'none' || !m.build.behaviors.length) continue;
+      const signal = canTradeNode(m) ? signalName(v._tradeSignal) : '';
+      if (!m || (!signal && (!col || col.trigger === false || col.shape === 'none')) || !m.build.behaviors.length) continue;
       const c = parseKey(key), cx = c.x * CELL + CELL / 2, cy = c.y * CELL + CELL / 2;
       const w = m.place === 'zone' ? numOf(v.w, 192) : CELL, h = m.place === 'zone' ? numOf(v.h, 192) : CELL;
       const z: SimZone = { box: { x: cx - w / 2, y: cy - h / 2, w, h } };
@@ -102,7 +108,11 @@ function buildZones(map: AmpMap): SimZone[] {
           bool: (k) => raw(k) === true,
           str: (k, d = '') => { const r = raw(k); return typeof r === 'string' ? r : d; },
         };
-        if (applyEffect(z, bspec.behavior, cx, cy, g)) any = true;
+        if (signal) {
+          const effect: SimZone = { box: z.box, tradeSignal: signal, tradeReceiver: id + ':' + key };
+          applyEffect(effect, bspec.behavior, 0, 0, g);
+          out.push(effect);
+        } else if (applyEffect(z, bspec.behavior, cx, cy, g)) any = true;
       }
       if (any) out.push(z);
     }
@@ -167,10 +177,12 @@ export function buildWorld(map: AmpMap): World {
   const physicsBoxes = eachLayer(map, PHYSICS_BOXES).flatMap(({ data }) =>
     [...data].map(([key, value]) => {
       const { x, y } = parseKey(key);
-      return { ...physicsBoxAt(x, y, value), ...boxMotion(value) };
+      const group = (value as { group?: string })?.group;
+      return { ...physicsBoxAt(x, y, value), ...boxMotion(value), ...(group ? { group } : {}) };
     }));
+  const zones = buildZones(map);
   return {
-    hazards, end, deathY, platforms, physicsBoxes, zones: buildZones(map), zipMoversUnlocked: playerRulesOf(map).zipMovers !== false, upgrades: buildUpgrades(map),
+    hazards, end, deathY, platforms, physicsBoxes, zones: zones.filter(z => !z.tradeSignal), zipMoversUnlocked: playerRulesOf(map).zipMovers !== false, upgrades: buildUpgrades(map, zones.filter(z => z.tradeSignal)),
     solidHits(x, y, w, h) {
       const x0 = Math.floor(x / CELL), x1 = Math.floor((x + w - 1e-6) / CELL), y0 = Math.floor(y / CELL), y1 = Math.floor((y + h - 1e-6) / CELL);
       for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (solidAt(map, cx, cy)) return true;

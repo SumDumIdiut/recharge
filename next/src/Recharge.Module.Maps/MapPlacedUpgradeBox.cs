@@ -39,9 +39,13 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
         ["cloneMult"] = "Clone reward multiplier", ["fastClone"] = "Fast clone chance", ["bigClone"] = "Big clone chance",
         ["moreWatts"] = "More watts", ["greenReward"] = "Green clone reward", ["redReward"] = "Red clone reward",
         ["cloneDust"] = "Clone dust generation",
+        ["trade"] = "Ability trade",
     };
     private MapWorld _world;
     private string _id, _kind, _label, _pricing;
+    private string _takeAbility, _giveAbility, _tradeSignal;
+    private int _takeAmount, _giveAmount;
+    private bool _takeAll;
     private globalStats.Currencies _currency;
     private double _price, _multiplier, _addition, _exponent, _nextPrice;
     private double[] _prices;
@@ -58,6 +62,7 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
     private bool _restoredLight;
 
     private bool IsLocal => LocalKinds.ContainsKey(_kind);
+    private bool IsTrade => _kind == "trade";
     private bool Available => _bought < _max && (!IsLocal || _local != null);
 
     public static void Spawn(MapWorld w, JObject obj)
@@ -111,7 +116,16 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
         if (!Labels.ContainsKey(_kind)) throw new Exception("unknown upgrade '" + _kind + "'");
         _id = "placed:" + (obj["id"]?.Value<string>() ?? (obj["x"] + "," + obj["y"]));
         _label = obj["label"]?.Value<string>();
-        if (string.IsNullOrWhiteSpace(_label)) _label = Labels[_kind];
+        if (IsTrade)
+        {
+            _takeAbility = obj["takeAbility"]?.Value<string>() ?? "wallJump";
+            _giveAbility = obj["giveAbility"]?.Value<string>() ?? "dash";
+            _takeAll = obj["takeAll"]?.Value<bool>() ?? true;
+            _takeAmount = (int)Number(obj, "takeAmount", 1, 1, 1000);
+            _giveAmount = (int)Number(obj, "giveAmount", 1, 1, 1000);
+            _tradeSignal = obj["tradeSignal"]?.Value<string>()?.Trim() ?? "";
+        }
+        if (string.IsNullOrWhiteSpace(_label)) _label = IsTrade ? "Trade for " + (MapTradeAbilities.Known(_giveAbility) ? MapTradeAbilities.Label(_giveAbility) : string.IsNullOrEmpty(_tradeSignal) ? "effect" : _tradeSignal) : Labels[_kind];
         _currency = Enum.TryParse<globalStats.Currencies>(obj["currency"]?.Value<string>(), out var currency) && Enum.IsDefined(typeof(globalStats.Currencies), currency) ? currency : globalStats.Currencies.Cash;
         _pricing = obj["pricing"]?.Value<string>() ?? "fixed";
         _price = Number(obj, "price", 10, 0, MaxPrice);
@@ -137,7 +151,7 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
     // No tier multiplier here: a placed box always costs what its creator set.
     private double Price()
     {
-        if (_pricing == "free") return 0;
+        if (IsTrade || _pricing == "free") return 0;
         if (_pricing == "custom" && _prices.Length > 0) return _prices[Math.Min(_bought, _prices.Length - 1)];
         var price = _price;
         if (_pricing == "curve")
@@ -196,19 +210,48 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
         if (player == null || player != MapUpgrades.GamePlayer()) return;
         _nextBuy = Time.time + 0.2f;
         var price = _nextPrice;
-        if (!globalStats.currencyLookup.TryGetValue(_currency, out var balance) || !(balance >= price)) return;
-        globalStats.currencyLookup[_currency] = balance - price;
+        if (IsTrade)
+        {
+            if (!CanTrade(player)) return;
+            // Validate every part before removing anything, then commit both
+            // ability changes and the one-time trade count before firing effects.
+            MapTradeAbilities.Take(player, _takeAbility, _takeAll, _takeAmount);
+            if (!string.IsNullOrEmpty(_giveAbility)) MapTradeAbilities.Give(player, _giveAbility, _giveAmount);
+            MapUpgrades.RememberTrade(_id);
+        }
+        else
+        {
+            if (!globalStats.currencyLookup.TryGetValue(_currency, out var balance) || !(balance >= price)) return;
+            globalStats.currencyLookup[_currency] = balance - price;
+        }
         _bought++;
         MapUpgrades.Remember(_id, _bought);
         // The purchase and its count are committed together. A visual refresh
         // failing afterwards must never charge the same purchase again.
-        try { Apply(player); }
+        try
+        {
+            if (IsTrade)
+            {
+                try { MapTradeAbilities.Refresh(_world, _takeAbility); MapTradeAbilities.Refresh(_world, _giveAbility); }
+                finally { _world.TradeSignals.Fire(_tradeSignal, player); }
+            }
+            else Apply(player);
+        }
         catch (Exception e) { Debug.LogWarning("[RechargeMaps] refreshing upgrade '" + _id + "': " + e.Message); }
         if (_particles != null) _particles.Emit(5);
         var audio = Singleton<Audio>.Instance;
         if (audio != null) audio.PlayAudio(Audio.AUDIO_ID.BoxHit, 1f, 0.08f);
         Refresh();
         if (_animation != null && _animation.isActiveAndEnabled) _animation.Play(0);
+    }
+
+    private bool CanTrade(Movement player)
+    {
+        if (!MapTradeAbilities.Known(_takeAbility) || (!string.IsNullOrEmpty(_giveAbility) && !MapTradeAbilities.CanGive(player, _giveAbility)) || _takeAbility == _giveAbility) return false;
+        if (string.IsNullOrEmpty(_giveAbility) && string.IsNullOrEmpty(_tradeSignal)) return false;
+        if (!string.IsNullOrEmpty(_tradeSignal) && !_world.TradeSignals.Has(_tradeSignal)) return false;
+        if (string.IsNullOrEmpty(_tradeSignal) && !MapTradeAbilities.Counted(_giveAbility) && MapTradeAbilities.Has(player, _giveAbility)) return false;
+        return MapTradeAbilities.CanTake(player, _takeAbility, _takeAll, _takeAmount);
     }
 
     private void Apply(Movement player)
@@ -229,17 +272,15 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
             case "omniDash":
                 if (!player.omniDashUnlocked) { player.omniDashUnlocked = true; player.maxAirJumps = Math.Max(0, player.maxAirJumps - 1); player.airJumpsLeft = Math.Min(player.airJumpsLeft, player.maxAirJumps); }
                 break;
-            case "zipMovers": Unlock(globalStats.globalUpgradeSet.zipMoversUnlocked); break;
-            case "refreshers": Unlock(globalStats.globalUpgradeSet.unlockJiggleDrops); MapUpgrades.RefreshLevelRefreshers(_world); break;
+            case "zipMovers": MapTradeAbilities.SetFlag(player, "zipMovers", true); break;
+            case "refreshers": MapTradeAbilities.SetFlag(player, "refreshers", true); MapUpgrades.RefreshLevelRefreshers(_world); break;
             case "teleporters":
-                Unlock(globalStats.globalUpgradeSet.unlockTeleporters);
+                MapTradeAbilities.SetFlag(player, "teleporters", true);
                 foreach (var t in UnityEngine.Object.FindObjectsByType<TeleporterScript>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (t != null) t.updateVisuals();
                 break;
-            case "personalLight": GiveLight(player); break;
+            case "personalLight": MapTradeAbilities.SetFlag(player, "personalLight", true); break;
         }
     }
-
-    private static void Unlock(globalStats.globalUpgradeSet kind) => globalStats.globalUpgradeDict[kind] = 1;
 
     private static void GiveLight(Movement player)
     {
@@ -249,13 +290,16 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
 
     public static void RestorePlayerEffects(MapWorld world)
     {
+        var player = MapUpgrades.GamePlayer();
+        if (player == null) return;
+        MapTradeAbilities.RestoreUnlocks(world, player);
         foreach (var box in Boxes(world).Where(b => b._kind == "personalLight" && b._bought > 0))
         {
-            var player = MapUpgrades.GamePlayer();
-            if (player == null) return;
-            GiveLight(player);
+            if (MapUpgrades.TradeUnlock("personalLight") != false) GiveLight(player);
             box._restoredLight = true;
         }
+        foreach (var box in Boxes(world).Where(b => b.IsTrade && b._bought > 0 && !string.IsNullOrEmpty(b._tradeSignal)).OrderBy(b => MapUpgrades.TradeOrder(b._id)))
+            world.TradeSignals.Fire(box._tradeSignal, player, true);
     }
 
     private void LateUpdate()
@@ -266,7 +310,7 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
         if (!_restoredLight && _kind == "personalLight" && _bought > 0)
         {
             var player = MapUpgrades.GamePlayer();
-            if (player != null) { GiveLight(player); _restoredLight = true; }
+            if (player != null) { if (MapUpgrades.TradeUnlock("personalLight") != false) GiveLight(player); _restoredLight = true; }
         }
         if (_name != null && _name.text != _label) _name.text = _label;
         if (_cost != null && _cost.text != _displayedCost) _cost.text = _displayedCost;
@@ -276,7 +320,7 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
     private void RefreshSprite()
     {
         if (_body == null || _sprites == null || _sprites.Length < 2) return;
-        bool affordable = Available && globalStats.currencyLookup != null && globalStats.currencyLookup.TryGetValue(_currency, out var cash) && cash >= _nextPrice;
+        bool affordable = Available && (IsTrade ? CanTrade(_world.ZipPlayer ?? MapUpgrades.GamePlayer()) : globalStats.currencyLookup != null && globalStats.currencyLookup.TryGetValue(_currency, out var cash) && cash >= _nextPrice);
         var sprite = _sprites[affordable ? 1 : 0];
         if (_body.sprite != sprite) _body.sprite = sprite;
     }
@@ -284,7 +328,7 @@ internal sealed class MapPlacedUpgradeBox : MonoBehaviour
     private void Refresh()
     {
         _nextPrice = Price();
-        _displayedCost = _bought >= _max ? "MAX" : IsLocal && _local == null ? "Needs a course" : _nextPrice.ToString("G5", CultureInfo.InvariantCulture) + " " + _currency;
+        _displayedCost = _bought >= _max ? "MAX" : IsLocal && _local == null ? "Needs a course" : IsTrade ? (MapTradeAbilities.Counted(_takeAbility) ? (_takeAll ? "All " : _takeAmount + " ") : "") + MapTradeAbilities.Label(_takeAbility) : _nextPrice.ToString("G5", CultureInfo.InvariantCulture) + " " + _currency;
         if (_name != null) _name.text = _label;
         if (_cost != null) _cost.text = _displayedCost;
         if (_count != null) { _count.gameObject.SetActive(_max > 1); _count.text = _bought + "/" + _max; }

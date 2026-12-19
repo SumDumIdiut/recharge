@@ -66,6 +66,7 @@ internal class MapGroupTrigger : MonoBehaviour
     public string Sound;                     // sfx: a game AudioClip name
     public float Volume = 1f;                // sfx volume
     public Vector2 Wind;                     // wind: push per second while inside
+    public bool TradeOnly;
 
     private bool _used;
     private bool _moved;
@@ -74,19 +75,37 @@ internal class MapGroupTrigger : MonoBehaviour
 
     private void OnTriggerEnter2D(Collider2D collision)
     {
-        if (!collision.CompareTag("Player") || World == null) return;
+        if (TradeOnly || !collision.CompareTag("Player") || World == null) return;
         var mv = collision.GetComponent<Movement>();
         if (Kind == "zoom") { SetZoom(mv, Zoom); return; }
         if (Kind == "boost") { ApplyBoost(mv); return; }
         if (Kind == "slowmo") { Time.timeScale = Mathf.Clamp(TimeScale, 0.05f, 10f); return; }
+        Activate(mv, false);
+    }
+
+    public static bool CanTrade(string kind) => kind == "show" || kind == "hide" || kind == "toggle" || kind == "move" || kind == "startZip" || kind == "swapBlocks" || kind == "teleport" || kind == "respawn" || kind == "message" || kind == "launch" || kind == "abilities" || kind == "refill" || kind == "music" || kind == "sfx";
+    public bool TradeAvailable => (!Once || !_used) && (Kind != "move" || !_moved);
+
+    public void Activate(Movement mv, bool restoring)
+    {
+        if (World == null) return;
         if (Once && _used) return;
         _used = true;
+        // The player/currency save already contains one-shot player effects.
+        // Only reconstruct persistent world changes when a completed trade loads.
+        if (restoring && Kind != "show" && Kind != "hide" && Kind != "toggle" && Kind != "move" && Kind != "startZip" && Kind != "music") return;
         switch (Kind)
         {
             case "show": SetGroup(_ => true); break;
             case "hide": SetGroup(_ => false); break;
             case "toggle": SetGroup(go => !go.activeSelf); break;
-            case "move": if (!_moved) MoveGroup(Offset); break;
+            case "move":
+                if (!_moved)
+                {
+                    if (restoring) { foreach (var go in MapGroups.Members(World, Group).ToList()) go.transform.position += (Vector3)Offset; _moved = true; }
+                    else MoveGroup(Offset);
+                }
+                break;
             case "startZip":
                 foreach (var go in MapGroups.Members(World, Group))
                     foreach (var zip in go.GetComponentsInChildren<MapZipMotion>(true)) zip.Trigger();
@@ -105,13 +124,13 @@ internal class MapGroupTrigger : MonoBehaviour
 
     private void OnTriggerStay2D(Collider2D collision)
     {
-        if (Kind != "wind" || !collision.CompareTag("Player")) return;
+        if (TradeOnly || Kind != "wind" || !collision.CompareTag("Player")) return;
         MoveImpulse.Push(collision.GetComponent<Movement>(), Wind * Time.deltaTime);
     }
 
     private void OnTriggerExit2D(Collider2D collision)
     {
-        if (!collision.CompareTag("Player") || World == null) return;
+        if (TradeOnly || !collision.CompareTag("Player") || World == null) return;
         if (Kind == "zoom") SetZoom(collision.GetComponent<Movement>(), 1f);
         if (Kind == "boost") RestoreBoost(collision.GetComponent<Movement>());
         if (Kind == "slowmo" && !Mathf.Approximately(Time.timeScale, 0f)) Time.timeScale = 1f;
@@ -200,6 +219,7 @@ internal class MapGroupTrigger : MonoBehaviour
     private void MoveGroup(Vector2 by)
     {
         _moved = by == Offset;
+        if (TradeOnly) { World.TradeSignals.Start(World, Slide(MapGroups.Members(World, Group).Select(go => go.transform).ToList(), by, Seconds)); return; }
         if (_moving != null) StopCoroutine(_moving);
         _moving = StartCoroutine(Slide(MapGroups.Members(World, Group).Select(go => go.transform).ToList(), by, Seconds));
     }

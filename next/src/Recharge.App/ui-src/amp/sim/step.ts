@@ -26,6 +26,8 @@ export interface Platform {
  */
 export interface SimZone {
   box: Box;
+  tradeSignal?: string; tradeReceiver?: string; tradeOnce?: boolean;
+  enterGroupAction?: { group: string; action: 'show' | 'hide' | 'toggle' };
   enterMoverGroup?: string;
   moverOnce?: boolean;
   resetMovers?: boolean;
@@ -128,6 +130,22 @@ export function stateTag(s: SimState): Tag {
 
 export const playerBox = (s: SimState, P: Physics = BASE_PHYSICS): Box => ({ x: s.x - P.width / 2, y: s.y, w: P.width, h: P.height });
 
+/** Player effects shared by touch zones and one-shot trade receivers. */
+export function applyPlayerZone(n: SimState, z: SimZone, maxAirJumps: number, maxAirDashes: number): void {
+  if (z.enterVel) { n.vx = z.enterVel[0]; n.vy = z.enterVel[1]; }
+  if (z.enterTeleport) { n.x = z.enterTeleport[0]; n.y = z.enterTeleport[1]; n.vx = 0; n.vy = 0; }
+  if (z.enterRefill) { n.airJumps = maxAirJumps; n.airDashes = maxAirDashes; }
+  if (z.enterAbilities) {
+    const a = z.enterAbilities;
+    if (a.setJumps) { n.maxAirJumps = a.airJumps ?? 0; n.airJumps = a.airJumps ?? 0; }
+    if (a.setDashes) { n.maxAirDashes = a.airDashes ?? 0; n.airDashes = a.airDashes ?? 0; }
+    if (a.giveDash) n.dashOn = true;
+    if (a.giveWallJump) n.wallOn = true;
+    if (a.giveDoubleJump) { n.maxAirJumps = Math.max(n.maxAirJumps ?? maxAirJumps, 1); n.airJumps = Math.max(n.airJumps, 1); }
+  }
+  if (z.enterMessage) { n.msg = z.enterMessage.text; n.msgUntil = n.f + Math.round(z.enterMessage.seconds * 60); }
+}
+
 export function step(s: SimState, input: number, world: World, P: Physics = BASE_PHYSICS): SimState {
   const n: SimState = { ...s, f: s.f + 1 };
   if (s.dead || s.won) return n;
@@ -179,7 +197,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   if (startedDash) {
     n.dashCooldown = P.dashFrames + P.dashCooldown;
     if (!groundRefill) n.airDashes = s.airDashes - 1;
-    const ay = P.omniDashUnlocked || s.upgrades?.unlocks.omniDash ? (up ? 1 : 0) - (down ? 1 : 0) : 0;
+    const ay = (s.upgrades?.unlocks.omniDash ?? P.omniDashUnlocked) ? (up ? 1 : 0) - (down ? 1 : 0) : 0;
     if (dir === 0 && ay === 0) { n.vx = n.facing * P.dashSpeed; n.vy = 0; }
     else { const m = Math.hypot(dir, ay); n.vx = (dir / m) * P.dashSpeed; n.vy = (ay / m) * P.dashSpeed; }
   }
@@ -234,13 +252,15 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   const plats = world.platforms ?? [];
   const hw = P.width / 2, H = P.height;
   let bx = s.x, by = s.y;
-  const boxes = world.physicsBoxes?.length ? boxStates(world.physicsBoxes, s.boxes ?? [], s.dashFrames > 0) : undefined;
+  const groupVisible = (group?: string): boolean => !group || (s.upgrades?.groups?.[group] ?? !world.upgrades?.hiddenGroups.includes(group));
+  const allBoxes = world.physicsBoxes?.length ? boxStates(world.physicsBoxes, s.boxes ?? [], s.dashFrames > 0) : undefined;
+  const boxes = allBoxes?.filter(b => groupVisible(b.spawn.group));
   let pb: Box[][] = [];
   if (plats.length) {
     const old = plats.map((p, i) => s.mt?.[i] ?? p.initial ?? 0);
     const mt: number[] = [], boxTouch: boolean[] = [], touch: boolean[] = [];
     const active: boolean[] = [], direction: number[] = [], finished: boolean[] = [], reverseWait: number[] = [], initialWait: number[] = [];
-    const before = plats.map((p, i) => p.boxAt(old[i]));
+    const before = plats.map((p, i) => groupVisible(p.group) ? p.boxAt(old[i]) : []);
     pb = [...before];
     const onBox = (b: Box): boolean => s.onGround && Math.abs(s.y - (b.y + b.h)) <= 1.5 && s.x + hw > b.x && s.x - hw < b.x + b.w;
     plats.forEach((p, i) => {
@@ -251,7 +271,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
       const touching = before[i].some(b => s.x + hw >= b.x - 0.5 && s.x - hw <= b.x + b.w + 0.5 && s.y <= b.y + b.h + 0.5 && s.y + H >= b.y - 0.5);
       const boxOnTop = boxes?.some(box => before[i].some(tile => ridesMover(box, tile))) === true;
       let boxTouchHandled = boxOnTop;
-      if (world.zipMoversUnlocked === false && !s.upgrades?.unlocks.zipMovers) running = false;
+      if (!groupVisible(p.group) || (s.upgrades?.unlocks.zipMovers ?? world.zipMoversUnlocked) === false) running = false;
       else if (p.motion) {
         const mode = p.activation;
         if (mode === 'auto' || (mode === 'trigger' && !!p.group && s.moverSignals?.includes(p.group))
@@ -316,7 +336,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   const blocked = (b: Box): boolean => world.solidHits(b.x, b.y, b.w, b.h) || platHit(b.x, b.y, b.w, b.h) !== null;
   if (boxes) {
     stepBoxes(boxes, blocked, { x: bx - hw, y: by, w: P.width, h: H }, slow);
-    n.boxes = boxes;
+    n.boxes = allBoxes;
   }
   else if (s.boxes) delete n.boxes;
   const boxHit = (x: number, y: number, w: number, h: number): PhysicsBox | undefined =>
@@ -425,18 +445,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
       }
       if (z.insideKill) n.dead = true;
       if (z.insideWind) { windX += z.insideWind[0]; windY += z.insideWind[1]; }
-      if (entered && z.enterVel) { n.vx = z.enterVel[0]; n.vy = z.enterVel[1]; }
-      if (entered && z.enterTeleport) { n.x = z.enterTeleport[0]; n.y = z.enterTeleport[1]; n.vx = 0; n.vy = 0; }
-      if (entered && z.enterRefill) { n.airJumps = maxAirJumps; n.airDashes = maxAirDashes; }
-      if (entered && z.enterAbilities) {
-        const a = z.enterAbilities;
-        if (a.setJumps) { n.maxAirJumps = a.airJumps ?? 0; n.airJumps = a.airJumps ?? 0; }
-        if (a.setDashes) { n.maxAirDashes = a.airDashes ?? 0; n.airDashes = a.airDashes ?? 0; }
-        if (a.giveDash) n.dashOn = true;
-        if (a.giveWallJump) n.wallOn = true;
-        if (a.giveDoubleJump) { n.maxAirJumps = Math.max(n.maxAirJumps ?? maxAirJumps, 1); n.airJumps = Math.max(n.airJumps, 1); }
-      }
-      if (entered && z.enterMessage) { n.msg = z.enterMessage.text; n.msgUntil = n.f + Math.round(z.enterMessage.seconds * 60); }
+      if (entered) applyPlayerZone(n, z, maxAirJumps, maxAirDashes);
     }
     if (windX || windY) { n.vx += windX; n.vy += windY; }
   }

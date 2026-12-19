@@ -40,6 +40,26 @@ public static string StartMarker(JObject player) => "v9 " + player.ToString(Form
 
     public static int Bought(string id) => id != null && _bought.TryGetValue(id, out var n) ? n : 0;
 
+    // Trades share the per-save box file. Their order matters when two trades
+    // toggle or move the same group, so keep a separate sequence for replay.
+    private const string TradeOrderPrefix = "trade-order:";
+    public static int TradeOrder(string id) => Bought(TradeOrderPrefix + id);
+    public static void RememberTrade(string id)
+    {
+        if (TradeOrder(id) != 0) return;
+        _bought[TradeOrderPrefix + id] = 1 + _bought.Where(p => p.Key.StartsWith(TradeOrderPrefix, StringComparison.Ordinal)).Select(p => p.Value).DefaultIfEmpty(0).Max();
+    }
+
+    // These unlocks can be auto-enabled by map loading, independent of the
+    // player's normal movement save. Remember their actual post-trade state.
+    private const string TradeUnlockPrefix = "trade-unlock:";
+    public static bool? TradeUnlock(string kind)
+    {
+        var state = Bought(TradeUnlockPrefix + kind);
+        return state == 0 ? (bool?)null : state == 2;
+    }
+    public static void RememberTradeUnlock(string kind, bool enabled) => _bought[TradeUnlockPrefix + kind] = enabled ? 2 : 1;
+
     public static void Reset() => _bought = new Dictionary<string, int>();
 
     // A box's amount only ever goes up (no map refunds a purchase), so the stored count keeps the
@@ -67,6 +87,8 @@ public static string StartMarker(JObject player) => "v9 " + player.ToString(Form
 
     public static void Save(string folder)
     {
+        try { MapTradeAbilities.CaptureUnlocks(); }
+        catch (Exception e) { Debug.LogWarning("[RechargeMaps] saving traded abilities: " + e.Message); }
         // Inactive boxes too (a box in a hidden zone is still the box that was bought).
         foreach (var box in UnityEngine.Object.FindObjectsByType<MapUpgradeBox>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
@@ -175,9 +197,9 @@ public static string StartMarker(JObject player) => "v9 " + player.ToString(Form
                 if (obj["teleport"] != null) teleporters = true;
             }
         var player = def?.Player;
-        if (zips && MapUnlockEnabled(player, "zipMovers", globalStats.globalUpgradeSet.zipMoversUnlocked)) Unlock(globalStats.globalUpgradeSet.zipMoversUnlocked);
-        if (refreshers && MapUnlockEnabled(player, "refreshers", globalStats.globalUpgradeSet.unlockJiggleDrops)) Unlock(globalStats.globalUpgradeSet.unlockJiggleDrops);
-        if (teleporters && MapUnlockEnabled(player, "teleporters", globalStats.globalUpgradeSet.unlockTeleporters)) Unlock(globalStats.globalUpgradeSet.unlockTeleporters);
+        if (zips && TradeUnlock("zipMovers") != false && MapUnlockEnabled(player, "zipMovers", globalStats.globalUpgradeSet.zipMoversUnlocked)) Unlock(globalStats.globalUpgradeSet.zipMoversUnlocked);
+        if (refreshers && TradeUnlock("refreshers") != false && MapUnlockEnabled(player, "refreshers", globalStats.globalUpgradeSet.unlockJiggleDrops)) Unlock(globalStats.globalUpgradeSet.unlockJiggleDrops);
+        if (teleporters && TradeUnlock("teleporters") != false && MapUnlockEnabled(player, "teleporters", globalStats.globalUpgradeSet.unlockTeleporters)) Unlock(globalStats.globalUpgradeSet.unlockTeleporters);
     }
 
     private static bool MapUnlockEnabled(JObject player, string key, globalStats.globalUpgradeSet upgrade)

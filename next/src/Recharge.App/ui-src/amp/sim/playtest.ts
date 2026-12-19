@@ -197,12 +197,13 @@ export class Playtest {
 
   /** The moving platforms where they are right now: one entry per mover (a body + its tile boxes). */
   platformsAt(): Array<{ boxes: Box[]; look: unknown }> {
-    return (this.world.platforms ?? []).map((p, i) => ({ boxes: p.boxAt(this.state.mt?.[i] ?? p.initial ?? 0), look: p.look }));
+    return (this.world.platforms ?? []).map((p, i) => ({ boxes: p.group && this.state.upgrades?.groups?.[p.group] === false ? [] : p.boxAt(this.state.mt?.[i] ?? p.initial ?? 0), look: p.look }));
   }
 
   draw(ctx: CanvasRenderingContext2D, cam: Camera, atlas?: Atlas): void {
     if (atlas) {
       for (const box of this.world.upgrades?.boxes ?? []) {
+        if (box.value.group && this.state.upgrades?.groups?.[box.value.group] === false) continue;
         const [x, y] = cam.toScreen(box.x, box.y);
         drawUpgradeBox({ ctx, atlas }, box.value, x, y, cam.zoom, this.state.upgrades?.bought[box.id] ?? 0);
       }
@@ -215,6 +216,8 @@ export class Playtest {
       }
     }
     for (const box of this.state.boxes ?? this.world.physicsBoxes ?? []) {
+      const group = 'spawn' in box ? box.spawn.group : box.group;
+      if (group && this.state.upgrades?.groups?.[group] === false) continue;
       const [x, y] = cam.toScreen(box.x, box.y + box.h);
       drawPhysicsBox(ctx, x, y, box.w * cam.zoom, box.h * cam.zoom);
     }

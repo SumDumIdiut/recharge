@@ -12,6 +12,7 @@ import { eachLayer } from '../core/layers.js';
 import { CELL, parseKey, type Json } from '../core/types.js';
 import type { JsonSink } from './sink.js';
 import { ampLayer, boolOption, numberOption, selectOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
+import { TRADE_TRIGGERS, signalName } from './trade.js';
 
 export const TRIGGERS = 'triggers';
 
@@ -50,6 +51,7 @@ export const GAME_TRACKS: Array<[string, string]> = [['Area1Track1', 'Area 1 - t
 export interface Background { image: string; parallax?: number; scale?: number }
 export interface Trigger {
   kind: string; w: number; h: number; once?: boolean;
+  tradeSignal?: string;
   music?: string; background?: 'level' | Background;
   group?: string; dx?: number; dy?: number; time?: number; back?: boolean;
   tx?: number; ty?: number; size?: number; text?: string; seconds?: number;
@@ -97,13 +99,14 @@ export function triggerLabel(t: Trigger): string {
     : k === 'music' ? ' ' + (t.music === 'none' ? 'silence' : t.music === 'level' ? 'level' : (GAME_TRACKS.find(([id]) => 'game:' + id === t.music)?.[1] ?? t.music ?? ''))
     : k === 'sfx' ? ': ' + (t.sound || '?')
     : k === 'wind' ? ` ${t.wx || 0}, ${t.wy || 0}` : '';
-  return d.label.toUpperCase() + extra + (t.once ? ' (once)' : '');
+  return d.label.toUpperCase() + extra + (t.once ? ' (once)' : '') + (t.tradeSignal && TRADE_TRIGGERS.has(k) ? ' [Trade: ' + signalName(t.tradeSignal) + ']' : '');
 }
 
 /** The saved object, as the old triggerJson wrote it (the zone's centre is (x, y) in level units). */
 export function triggerJson(t: Trigger, x: number, y: number): Json {
   const k = kindOf(t);
   const o: Json = { type: 'trigger', kind: k, x: Math.round(x), y: Math.round(y), w: t.w, h: t.h, ...(t.once ? { once: true } : {}) };
+  if (TRADE_TRIGGERS.has(k) && signalName(t.tradeSignal)) o.tradeSignal = signalName(t.tradeSignal);
   if (k === 'media') Object.assign(o, t.music ? { music: t.music } : {}, t.background ? { background: t.background === 'level' ? 'level' : { image: t.background.image, parallax: t.background.parallax ?? 0.8, scale: t.background.scale ?? 1 } } : {});
   if (k === 'background') Object.assign(o, t.background ? { background: t.background === 'level' ? 'level' : { image: t.background.image, parallax: t.background.parallax ?? 0.8, scale: t.background.scale ?? 1 } } : {});
   if (GROUP_KINDS.has(k)) o.group = t.group || '';
@@ -173,7 +176,7 @@ export const triggers: ContentType = {
     const out: OptionDef[] = [{
       key: 'kind', label: 'Kind', type: 'select', hint: TRIGGER_KINDS[k].about, choices: Object.entries(TRIGGER_KINDS).filter(([v, d]) => !d.hidden || v === k).map(([v, d]) => ({ value: v, label: d.label })),
       get: (v) => kindOf(norm(v)),
-      set: (v, x) => ({ ...newTrigger(String(x)), w: norm(v).w, h: norm(v).h, ...(norm(v).once ? { once: true } : {}), kind: String(x) }),
+      set: (v, x) => ({ ...newTrigger(String(x)), w: norm(v).w, h: norm(v).h, ...(norm(v).once ? { once: true } : {}), ...(TRADE_TRIGGERS.has(String(x)) && norm(v).tradeSignal ? { tradeSignal: norm(v).tradeSignal } : {}), kind: String(x) }),
     }];
     if (k === 'media' || k === 'background') {
       if (k === 'media') out.push({ ...selectOption('music', 'Music', '', MUSIC_CHOICES), get: (v) => norm(v).music ?? '', set: (v, x) => { const { music: _m, ...rest } = norm(v); return String(x) ? { ...rest, music: String(x) } : rest; } });
@@ -195,7 +198,7 @@ export const triggers: ContentType = {
     else out.push({ ...textOption('group', 'In group', '', { hint: 'This zone belongs to this group; a show / hide / toggle trigger can switch it on and off. Leave blank for none.' }), get: (v) => norm(v).group ?? '', set: (v, x) => { const { group: _g, ...rest } = norm(v); return String(x) ? { ...rest, group: String(x) } : rest; } });
     if (k === 'move') {
       out.push(num('dx', 'Move right', 0, { min: -9999, max: 9999, step: 16, unit: 'units' }), num('dy', 'Move up', 256, { min: -9999, max: 9999, step: 16, unit: 'units' }));
-      out.push(num('time', 'Seconds', 1, { min: 0, max: 600, step: 0.1, unit: 's' }), boolOption('back', 'Back on leaving', false));
+      out.push(num('time', 'Seconds', 1, { min: 0, max: 600, step: 0.1, unit: 's' }), boolOption('back', 'Back on leaving', false, { hint: 'Applies to touch triggers. A trade moves the group once.' }));
     }
     if (MARKER_KINDS.has(k)) out.push(num('tx', 'Marker right', 512, { min: -9999, max: 9999, step: 16, unit: 'units', hint: 'The circle is where the player ends up.' }), num('ty', 'Marker up', 0, { min: -9999, max: 9999, step: 16, unit: 'units' }));
     if (k === 'zoom') out.push(num('size', 'Zoom', 1.5, { min: 0.1, max: 10, step: 0.1, hint: '1 = normal, 2 = see twice as far.' }));
@@ -221,8 +224,9 @@ export const triggers: ContentType = {
     if (k === 'sfx') out.push(textOption('sound', 'Sound name', '', { hint: 'The name of a game sound clip (e.g. a jump or coin sound).' }), num('volume', 'Volume', 1, { min: 0, max: 1, step: 0.05 }));
     if (k === 'wind') out.push(num('wx', 'Push right', 0, { min: -2000, max: 2000, step: 20, unit: 'u/s' }), num('wy', 'Push up', 0, { min: -2000, max: 2000, step: 20, unit: 'u/s', hint: 'A steady push while the player is inside.' }));
     if (k !== 'zoom' && k !== 'kill' && k !== 'boost' && k !== 'slowmo' && k !== 'wind') out.push(boolOption('once', 'Only the first time', false));
+    if (TRADE_TRIGGERS.has(k)) out.push(textOption('tradeSignal', 'Trade signal', '', { hint: 'Leave empty for a normal touch trigger. Enter a signal name to activate it only from a matching trade.' }));
     out.push(num('w', 'Width', 256, { min: 16, max: 9999, step: 16, unit: 'units' }), num('h', 'Height', 256, { min: 16, max: 9999, step: 16, unit: 'units' }));
-    const sections: Record<string, string> = { kind: 'Trigger', once: 'Trigger', w: 'Trigger box', h: 'Trigger box', group: GROUP_KINDS.has(k) ? 'Effect' : 'Group' };
+    const sections: Record<string, string> = { kind: 'Trigger', once: 'Trigger', tradeSignal: 'Trigger', w: 'Trigger box', h: 'Trigger box', group: GROUP_KINDS.has(k) ? 'Effect' : 'Group' };
     return out.map(def => ({ ...def, section: sections[def.key] || 'Effect' }));
   },
   draw(env: DrawEnv, _map, _x, _y, value, sx, sy, size) {

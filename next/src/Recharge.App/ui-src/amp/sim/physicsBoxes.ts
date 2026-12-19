@@ -2,7 +2,7 @@ import type { BoxMotionOptions } from '../content/physicsBoxes.js';
 import { BASE_PHYSICS } from './physics.js';
 import type { Box } from './step.js';
 
-export type PhysicsBoxSpawn = Box & BoxMotionOptions;
+export type PhysicsBoxSpawn = Box & BoxMotionOptions & { group?: string };
 export interface PhysicsBox extends Box { spawn: PhysicsBoxSpawn; vx: number; vy: number; launched: boolean }
 type Blocked = (box: Box) => boolean;
 

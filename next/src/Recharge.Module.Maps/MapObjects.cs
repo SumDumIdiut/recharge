@@ -408,6 +408,7 @@ internal static class MapObjects
     private static void SpawnTrigger(MapWorld w, JObject obj)
     {
         var kind = obj["kind"]?.Value<string>() ?? "media";
+        var signal = obj["tradeSignal"]?.Value<string>()?.Trim();
         var go = new GameObject("Trigger_" + kind);
         go.transform.SetParent(w.Root, false);
         go.transform.position = w.Point(obj);
@@ -431,6 +432,13 @@ internal static class MapObjects
             media.Background = obj["background"];
             media.Zone = obj["zone"]?.Value<int>() ?? 0;
             media.AreaState = obj["a1"]?.Value<int>() ?? -1;
+            if (!string.IsNullOrEmpty(signal))
+            {
+                media.TradeOnly = true;
+                media.TradeOnce = obj["once"]?.Value<bool>() ?? false;
+                box.enabled = false;
+                w.TradeSignals.Add(signal, media, (_, restoring) => media.Activate(), () => media.TradeAvailable);
+            }
             return;
         }
         if (kind == "kill")
@@ -468,6 +476,13 @@ internal static class MapObjects
         t.Sound = obj["sound"]?.Value<string>();
         t.Volume = obj["volume"]?.Value<float>() ?? 1f;
         t.Wind = new Vector2(obj["wx"]?.Value<float>() ?? 0f, obj["wy"]?.Value<float>() ?? 0f);
+        if (!string.IsNullOrEmpty(signal) && MapGroupTrigger.CanTrade(kind))
+        {
+            t.TradeOnly = true;
+            t.Back = false;
+            box.enabled = false;
+            w.TradeSignals.Add(signal, t, t.Activate, () => t.TradeAvailable);
+        }
     }
 
     // One of the game's own sprites the level never places (its plant art), by name, centred where the editor put it.

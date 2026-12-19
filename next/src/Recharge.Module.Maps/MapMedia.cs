@@ -250,10 +250,21 @@ internal class MapMediaTrigger : MonoBehaviour
     // A level area to load (1-3, 0: none), and area 1's state to set (-1: none).
     public int Zone;
     public int AreaState = -1;
+    public bool TradeOnly;
+    public bool TradeOnce;
+    private bool _tradeUsed;
+    public bool TradeAvailable => !TradeOnce || !_tradeUsed;
 
     private void OnTriggerEnter2D(Collider2D collision)
     {
-        if (!collision.gameObject.CompareTag("Player")) return;
+        if (TradeOnly || !collision.gameObject.CompareTag("Player")) return;
+        Activate();
+    }
+
+    public void Activate()
+    {
+        if (TradeOnly && TradeOnce && _tradeUsed) return;
+        if (TradeOnly) _tradeUsed = true;
         if (AreaState >= 0 && Singleton<globalStats>.Instance != null) Singleton<globalStats>.Instance.currentA1State = (globalStats.area1states)AreaState;
         if (Zone > 0) MapMedia.LoadArea(Zone);
         if (Music != null) MapMedia.PlayMusic(Music);

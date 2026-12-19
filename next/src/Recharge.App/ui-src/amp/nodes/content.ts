@@ -11,6 +11,7 @@ import { boolOption, numberOption, sectionOptions, selectOption, textOption, typ
 import { allNodes, loadCustomNodes, nodeById, registerNode } from './registry.js';
 import { parseManifest, type NodeManifest, type NodeOption } from './manifest.js';
 import './examples.js';
+import { canTradeNode, signalName } from '../content/trade.js';
 
 loadCustomNodes(); // built-ins (examples) registered above; add this browser's saved custom nodes
 
@@ -33,7 +34,7 @@ function nodeLabel(m: NodeManifest | undefined, nv: NodeValue): string {
     if (o.type === 'number') return String(v) + (o.unit ?? '');
     return v === undefined || v === '' ? '' : String(v);
   }).filter(Boolean);
-  return m.label.toUpperCase() + (parts.length ? ' ' + parts.join(' ') : '');
+  return m.label.toUpperCase() + (parts.length ? ' ' + parts.join(' ') : '') + (canTradeNode(m) && signalName(nv._tradeSignal) ? ' [Trade: ' + signalName(nv._tradeSignal) + ']' : '');
 }
 
 const colorOption = (key: string, label: string, def: string, hint?: string): OptionDef => ({
@@ -106,6 +107,7 @@ export const nodes: ContentType = {
     const m = nodeById(val(value).nodeId);
     if (!m) return [];
     const out = sectionOptions('Parameters', m.options.map(optionDef));
+    if (canTradeNode(m)) out.push(...sectionOptions('Activation', [textOption('_tradeSignal', 'Trade signal', '', { hint: 'A matching trade activates this node\'s one-shot behaviours instead of its normal events.' })]));
     if (isZone(m)) out.push(...sectionOptions('Trigger box', [
       numberOption('w', 'Width', 192, { min: 16, max: 9999, step: 16, unit: 'units' }),
       numberOption('h', 'Height', 192, { min: 16, max: 9999, step: 16, unit: 'units' }),
@@ -165,6 +167,7 @@ export const nodes: ContentType = {
         const obj: Json = { type: 'node', nodeId: m.id, x: Math.round(c.x * CELL + CELL / 2), y: Math.round(c.y * CELL + CELL / 2), amp: true };
         for (const o of m.options) obj[o.key] = nv[o.key] ?? o.default;
         if (isZone(m)) { obj.w = nv.w ?? 192; obj.h = nv.h ?? 192; }
+        if (canTradeNode(m) && signalName(nv._tradeSignal)) obj._tradeSignal = signalName(nv._tradeSignal);
         sink.objects.push(obj);
         sink.nodeDefs[m.id] = m as unknown as Json;
       }

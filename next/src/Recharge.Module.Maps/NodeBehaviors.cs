@@ -66,14 +66,24 @@ internal static class NodeBehaviors
     private static int Iv(IDictionary<string, object> p, string k) => Mathf.RoundToInt(F(p, k));
 
     // ---- one-shot behaviours ----
-    public static void Run(string id, NodeRuntime rt, Movement mv, MapWorld world, IDictionary<string, object> p)
+    public static void Run(string id, NodeRuntime rt, Movement mv, MapWorld world, IDictionary<string, object> p, bool restoring = false)
     {
+        if (restoring && id != "moveGroup" && id != "showGroup" && id != "hideGroup" && id != "toggleGroup" && id != "playMusic") return;
         switch (id)
         {
             case "setVelocity": MoveImpulse.Launch(mv, new Vector2(F(p, "vx"), F(p, "vy"))); break;
             case "setAbilities": SetAbilities(mv, p); break;
             case "refill": if (mv != null) { MoveStat.SetInt(mv, "airJumpsLeft", MoveStat.GetInt(mv, "maxAirJumps", 0)); MoveStat.SetInt(mv, "airDashesLeft", MoveStat.GetInt(mv, "maxAirDashes", 0)); } break;
-            case "moveGroup": if (rt != null) rt.StartCoroutine(Slide(MapGroups.Members(world, Sv(p, "group")), new Vector2(F(p, "dx"), F(p, "dy")), F(p, "time"))); break;
+            case "moveGroup":
+                var by = new Vector2(F(p, "dx"), F(p, "dy"));
+                if (restoring) { foreach (var go in MapGroups.Members(world, Sv(p, "group")).ToList()) go.transform.position += (Vector3)by; }
+                else if (rt != null)
+                {
+                    var move = Slide(MapGroups.Members(world, Sv(p, "group")), by, F(p, "time"));
+                    if (rt.TradeOnly) world.TradeSignals.Start(world, move);
+                    else rt.StartCoroutine(move);
+                }
+                break;
             case "showGroup": SetGroup(world, Sv(p, "group"), _ => true); break;
             case "hideGroup": SetGroup(world, Sv(p, "group"), _ => false); break;
             case "toggleGroup": SetGroup(world, Sv(p, "group"), go => !go.activeSelf); break;

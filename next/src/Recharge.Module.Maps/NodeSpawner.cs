@@ -80,6 +80,14 @@ internal static class NodeSpawner
         }
 
         MapGroups.Add(w, obj, go);
+        var signal = obj["_tradeSignal"]?.Value<string>()?.Trim();
+        if (!string.IsNullOrEmpty(signal) && !m.HasKill && m.Behaviors.Count > 0 && m.Behaviors.All(b => b.Mode == NodeBMode.OneShot && b.Event != "stay"))
+        {
+            rt.TradeOnly = true;
+            var trigger = go.GetComponent<BoxCollider2D>();
+            if (trigger != null && trigger.isTrigger) trigger.enabled = false;
+            w.TradeSignals.Add(signal, rt, rt.Trade);
+        }
     }
 
     private static Dictionary<string, object> Resolve(NodeBehaviorRef bd, JObject obj, NodeManifestModel m)
