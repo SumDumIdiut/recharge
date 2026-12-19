@@ -18,6 +18,7 @@ import { openUploadForm } from '../account/uploadForm.js';
 import { currentUser, sessionReady } from '../account/session.js';
 import { openAuthModal } from '../account/index.js';
 import { buildDetail, loadingDetail, notFoundDetail, type Detail, type DetailOptions } from '../components/detail.js';
+import { modal } from '../components/modal.js';
 import { clearCache, loadInstalled, loadKind, onHubChange, peekInstalled, peekKind } from '../lib/hub.js';
 import { perfRouteData } from '../perf.js';
 import {
@@ -567,10 +568,22 @@ function cardSig(item: Item): string {
   return [item.status || '', canQueue(item) ? 'c' : '', queue.has(key) ? 'q' : '', queueState.get(key)?.state || '', queueRunning ? 'r' : ''].join('|');
 }
 
+/** An installed map (from the hub or made here) has a folder on disk, so it can be opened in the Amplifier straight from its card. */
+function ampableMap(item: Item): boolean {
+  return item.kind === 'maps' && !!item.installed && !!item.installed.folder;
+}
+
+/** A map you made here and never uploaded (no hub link): it lives only on disk, so it can be deleted straight from its card. */
+function deletableLocalMap(item: Item): boolean {
+  return item.local && item.kind === 'maps' && !!item.installed && !!item.installed.folder;
+}
+
 /** Builds one grid cell (a plain or queueable card) and tags it with its key and look-signature for reconciliation. */
 function buildCell(item: Item): HTMLElement {
   const key = itemKey(item);
-  const cell = (!canQueue(item) && !queue.has(key))
+  const ampable = ampableMap(item);
+  const deletable = deletableLocalMap(item);
+  const cell = (!canQueue(item) && !queue.has(key) && !deletable && !ampable)
     ? itemCard(item)
     : selectableCard(item, {
       key,
@@ -580,11 +593,41 @@ function buildCell(item: Item): HTMLElement {
       message: queueState.get(key)?.message,
       onToggle: () => toggleQueued(item),
       onInstall: () => void runItems([item]),
+      onAmplifier: ampable ? () => go('#/amp/' + encodeURIComponent(item.installed!.folder!)) : undefined,
+      onDelete: deletable ? () => confirmDeleteLocalMap(item) : undefined,
       busy: queueRunning,
     });
   cell.dataset.key = key;
   cell.dataset.sig = cardSig(item);
   return cell;
+}
+
+/** Ask before deleting a created-but-not-uploaded map, then remove its folder (backed up, so it can be restored). */
+function confirmDeleteLocalMap(item: Item): void {
+  const folder = item.installed?.folder;
+  if (!folder) return;
+  const overlay = modal({
+    title: 'Delete map',
+    body: h('p', { text: 'Delete "' + item.name + '"? It is removed from your maps. A backup is kept, so you can get it back.' }),
+    actions: [
+      { label: 'Cancel' },
+      {
+        label: 'Delete', kind: 'danger',
+        onClick: () => {
+          void call('library.removeFolder', { kind: 'maps', folder }).then(
+            () => {
+              toast('Deleted ' + item.name + ' (a backup is kept)', 'success');
+              clearCache();
+              void fetchInstalled(true);
+            },
+            (error) => toast(describeError(error), 'error'),
+          );
+          (overlay.querySelector('.modal-head .icon-btn') as HTMLElement | null)?.click();
+          return false;
+        },
+      },
+    ],
+  });
 }
 
 function emptyForView(): HTMLElement {

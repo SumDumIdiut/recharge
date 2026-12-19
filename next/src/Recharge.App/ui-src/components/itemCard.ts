@@ -196,6 +196,10 @@ export interface CardSelect {
   key?: string;
   /** Installs (or updates) this card straight away. */
   onInstall?: () => void;
+  /** Opens this installed map in the Amplifier editor (shown for any installed or local map). */
+  onAmplifier?: () => void;
+  /** Deletes this card's local content (shown only for local items that aren't on the hub). */
+  onDelete?: () => void;
   busy?: boolean;
 }
 
@@ -227,6 +231,28 @@ export function selectableCard(item: Item, select: CardSelect): HTMLElement {
     go.appendChild(icon(update ? 'refresh' : 'download', 18));
     go.addEventListener('click', select.onInstall);
     cell.appendChild(go);
+  }
+  // Any installed or local map can be opened in the Amplifier straight from its card (bottom-left corner).
+  if (select.onAmplifier) {
+    const amp = h('button', {
+      className: 'card-amp',
+      title: 'Open ' + item.name + ' in the Amplifier',
+      attrs: { type: 'button', 'aria-label': 'Open ' + item.name + ' in the Amplifier' },
+    });
+    amp.appendChild(icon('amplifier', 18));
+    amp.addEventListener('click', select.onAmplifier);
+    cell.appendChild(amp);
+  }
+  // A local item (made here, not on the hub) can be deleted straight from its card: a corner × that asks first.
+  if (select.onDelete) {
+    const del = h('button', {
+      className: 'card-delete',
+      title: 'Delete ' + item.name + ' (a backup is kept)',
+      attrs: { type: 'button', 'aria-label': 'Delete ' + item.name },
+    });
+    del.appendChild(icon('x', 18));
+    del.addEventListener('click', select.onDelete);
+    cell.appendChild(del);
   }
   // Install progress is reported through the toast notification system (see pages/library.ts), not an
   // on-card bar, so one tile installing never covers or reflows the rest of the grid.
