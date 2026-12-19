@@ -11,7 +11,7 @@ export interface ForeignTile { tilemap: string; name: string; x: number; y: numb
 export const BLOCK_TILEMAPS = new Set(['ground', 'blueBlocks', 'orangeBlocks', 'Ilusorywalls', 'OvergrowthDestroyedGround', 'Background']);
 export const SPIKE_TILEMAPS = new Set(['Spikes', 'blueSpikes', 'orangeSpikes']);
 /** Object types the objects content type turns back into cells (and re-writes on save). */
-export const OBJECT_TYPES = new Set(['sign', 'spring', 'checkpoint', 'physicsBox', 'upgradeBox']);
+export const OBJECT_TYPES = new Set(['sign', 'spring', 'checkpoint', 'physicsBox']);
 
 const IDENT = [1, 0, 0, 1];
 
@@ -52,7 +52,9 @@ export function isConsumedObject(o: unknown): boolean {
   const x = o as Json | null;
   if (!x || typeof x !== 'object' || x.amp === true) return false;
   if (x.type === 'tile') return typeof x.tilemap === 'string' && (BLOCK_TILEMAPS.has(x.tilemap) || SPIKE_TILEMAPS.has(x.tilemap)) && typeof x.cellX === 'number' && typeof x.cellY === 'number';
-  return typeof x.type === 'string' && OBJECT_TYPES.has(x.type);
+  // decorations (gameSprite) and cloned game objects (clone) are imported into the editor's Imported layer, so they must
+  // not also pass through the raw object list (or they would be written twice on save).
+  return typeof x.type === 'string' && (OBJECT_TYPES.has(x.type) || x.type === 'gameSprite' || x.type === 'clone');
 }
 
 /** The quarter turns (counter-clockwise) a 2x2 matrix makes, or 0 when it is not a plain turn. */

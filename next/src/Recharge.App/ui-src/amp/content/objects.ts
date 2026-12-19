@@ -5,7 +5,7 @@ import { CELL, cellKey, parseKey, type Json } from '../core/types.js';
 import { foreignObjects } from '../core/foreign.js';
 import type { JsonSink } from './sink.js';
 import { courseById, courses } from './coursedata.js';
-import { ampLayer, groupOption, numberOption, sectionOptions, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
+import { ampLayer, groupOption, numberOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
 
 export const OBJECTS = 'objects';
 
@@ -58,13 +58,11 @@ function checkpointOptions(map: AmpMap | undefined): OptionDef[] {
     set: (v, x) => { const { course: _c, ...rest } = (v as PlacedObject) || {}; return String(x) ? { ...rest, course: String(x) } : rest; },
   };
   return [
-    ...sectionOptions('Checkpoint', [link]),
-    ...sectionOptions('Trigger box', [
-      trigOption('w', 'Trigger width', 10, 'The box that sets the respawn when the player touches it.'),
-      trigOption('h', 'Trigger height', 10),
-      trigOption('dx', 'Box offset X', -4000, "Where the box's centre sits from the flag."),
-      trigOption('dy', 'Box offset Y', -4000),
-    ]),
+    link,
+    trigOption('w', 'Trigger width', 10, 'The box that sets the respawn when the player touches it.'),
+    trigOption('h', 'Trigger height', 10),
+    trigOption('dx', 'Box offset X', -4000, "Where the box's centre sits from the flag."),
+    trigOption('dy', 'Box offset Y', -4000),
   ];
 }
 
@@ -88,14 +86,12 @@ export const objects: ContentType = {
   },
   options(value, ctx): OptionDef[] {
     const t = (value as PlacedObject | undefined)?.t;
-    if (t === 'spring') return [...sectionOptions('Spring', [STRENGTH, UPFORCE]), groupOption()];
+    if (t === 'spring') return [STRENGTH, UPFORCE, groupOption()];
     if (isCheckpoint(t)) return [...checkpointOptions(ctx?.map), groupOption()];
     if (t === 'sign') return [
-      ...sectionOptions('Sign', [
-        textOption('text', 'Text', 'Sign', { hint: 'What the sign says.' }),
-        { ...textOption('color', 'Colour', '#7bb652'), type: 'color' },
-        numberOption('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.1 }),
-      ]),
+      textOption('text', 'Text', 'Sign', { hint: 'What the sign says.' }),
+      { ...textOption('color', 'Colour', '#7bb652'), type: 'color' },
+      numberOption('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.1 }),
       groupOption(),
     ];
     return [];
@@ -175,8 +171,11 @@ export const objects: ContentType = {
         v = { t, ...(trig && typeof trig === 'object' ? { trig: Object.fromEntries((['w', 'h', 'dx', 'dy'] as const).filter((k) => num(trig[k]) !== undefined).map((k) => [k, trig[k]])) as Partial<Trigger> } : {}), ...(typeof o.course === 'string' && o.course ? { course: o.course } : {}), ...group } as PlacedObject;
       }
       if (!v) continue;
-      const cell = cellKey(Math.round((x - CELL / 2) / CELL), Math.round((y - LIFT[v.t]) / CELL));
-      if (!data.has(cell)) data.set(cell, v);
+      const cx = Math.round((x - CELL / 2) / CELL), cy = Math.round((y - LIFT[v.t]) / CELL);
+      // keep every object: when two land on the same cell, step to a free one nearby instead of dropping the second
+      let kx = cx, ky = cy, n = 0;
+      while (data.has(cellKey(kx, ky)) && n < 81) { n++; kx = cx + (n % 9) - 4; ky = cy + Math.floor(n / 9) - 4; }
+      data.set(cellKey(kx, ky), v);
     }
   },
 };
