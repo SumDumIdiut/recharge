@@ -31,6 +31,16 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     private Movement _forcePlayer;
     internal Rigidbody2D Body => _body;
     internal BoxCollider2D Collider { get; private set; }
+    internal readonly System.Collections.Generic.List<BoxCollider2D> Colliders = new System.Collections.Generic.List<BoxCollider2D>();
+    internal Bounds Bounds
+    {
+        get
+        {
+            var bounds = Collider.bounds;
+            foreach (var part in Colliders) if (part != Collider) bounds.Encapsulate(part.bounds);
+            return bounds;
+        }
+    }
     internal MapWorld World { get; private set; }
     private bool _walkPush;
     private bool _wallSlidePush;
@@ -46,6 +56,7 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     private Vector2 _zipMotion;
     private bool _boxTransfer;
     private bool _launchPlayer;
+    private Movement _impactContact;
     private float _impactStrength;
     internal bool InheritJump { get; private set; }
     internal float InheritStrength { get; private set; }
@@ -70,12 +81,10 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         // all three abilities, including when its ground and wall probes hit.
         if (obj["refreshAbilities"]?.Type == JTokenType.Boolean && obj["refreshAbilities"].Value<bool>()) box.tag = "Ground";
 
-        var collider = box.AddComponent<BoxCollider2D>();
         var size = new Vector2(Dimension(obj["w"]), Dimension(obj["h"]));
-        collider.size = size;
-        // Ground layers can exclude themselves because ordinary terrain is
-        // static. These dynamic bodies need to hit it and each other.
-        collider.includeLayers = (1 << box.layer) | world.ZipLayers;
+        int width = Mathf.RoundToInt(size.x / CellSize), height = Mathf.RoundToInt(size.y / CellSize);
+        var cells = MapPhysicsBoxTiles.Read(obj["tiles"], width, height);
+        var rects = MapPhysicsBoxTiles.Rectangles(cells, width, height);
 
         var body = box.AddComponent<Rigidbody2D>();
         body.constraints = RigidbodyConstraints2D.FreezeRotation;
@@ -85,7 +94,16 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         body.gravityScale = FallAcceleration / Mathf.Max(0.01f, -Physics2D.gravity.y);
         var physics = box.AddComponent<MapPhysicsBox>();
         physics._body = body;
-        physics.Collider = collider;
+        foreach (var rect in rects)
+        {
+            var collider = box.AddComponent<BoxCollider2D>();
+            collider.size = new Vector2(rect.width, rect.height) * CellSize;
+            collider.offset = new Vector2(rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f) * CellSize - size * 0.5f;
+            // Terrain can exclude its own layer. Every dynamic surface needs to hit it and other boxes.
+            collider.includeLayers = (1 << box.layer) | world.ZipLayers;
+            physics.Colliders.Add(collider);
+        }
+        physics.Collider = physics.Colliders[0];
         physics.World = world;
         world.PhysicsBoxes.Add(physics);
         physics._walkPush = IsEnabled(obj["walkPush"]);
@@ -106,17 +124,34 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         {
             physics._material = new PhysicsMaterial2D("Recharge box")
             {
-                friction = collider.friction, frictionCombine = collider.frictionCombine,
+                friction = physics.Collider.friction, frictionCombine = physics.Collider.frictionCombine,
                 bounciness = physics._bounce, bounceCombine = PhysicsMaterialCombine2D.Maximum,
             };
-            collider.sharedMaterial = physics._material;
+            foreach (var collider in physics.Colliders) collider.sharedMaterial = physics._material;
         }
         if (world.ZipPlayer == null) world.ZipPlayer = MapUpgrades.GamePlayer();
         physics.ConfigurePlayerImpulses(world.ZipPlayer);
 
         var terrain = ground.GetComponent<TilemapRenderer>();
-        AddFace(box.transform, terrain, size, new Color32(83, 62, 53, 255), 1);
-        AddFace(box.transform, terrain, size * 0.8f, new Color32(182, 129, 82, 255), 2);
+        foreach (var cell in cells)
+        {
+            var face = new GameObject("BoxTile");
+            face.transform.SetParent(box.transform, false);
+            face.transform.localPosition = (Vector2)cell * CellSize + Vector2.one * (CellSize / 2f) - size * 0.5f;
+            var sprite = MapPhysicsBoxTiles.Art(MapPhysicsBoxTiles.Mask(cells, cell));
+            if (sprite != null)
+            {
+                var sr = face.AddComponent<SpriteRenderer>();
+                sr.sprite = sprite;
+                if (terrain != null) sr.sortingLayerID = terrain.sortingLayerID;
+                sr.sortingOrder = (terrain != null ? terrain.sortingOrder : 0) + 1;
+            }
+            else
+            {
+                AddFace(face.transform, terrain, Vector2.one * CellSize, new Color32(83, 62, 53, 255), 1);
+                AddFace(face.transform, terrain, Vector2.one * (CellSize * 0.8f), new Color32(182, 129, 82, 255), 2);
+            }
+        }
         MapGroups.Add(world, obj, box);
     }
 
@@ -183,8 +218,11 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     {
         if (Collider == null || playerCollider == null || playerCollider.gameObject.layer == gameObject.layer) return;
         int playerLayer = 1 << playerCollider.gameObject.layer;
-        int receive = Collider.forceReceiveLayers;
-        if ((receive & playerLayer) != 0) Collider.forceReceiveLayers = receive & ~playerLayer;
+        foreach (var collider in Colliders)
+        {
+            int receive = collider.forceReceiveLayers;
+            if ((receive & playerLayer) != 0) collider.forceReceiveLayers = receive & ~playerLayer;
+        }
     }
 
     private void FixedUpdate()
@@ -210,6 +248,18 @@ internal sealed class MapPhysicsBox : MonoBehaviour
             }
         }
         _beforeContact = MomentumVelocity;
+        if (_impactContact != null)
+        {
+            var player = GetPlayerCollider(_impactContact);
+            bool touching = false;
+            if (PlayerIsActive(_impactContact) && player != null)
+                foreach (var part in Colliders)
+                {
+                    var distance = part.Distance(player);
+                    if (distance.isValid && distance.distance <= 0.2f) { touching = true; break; }
+                }
+            if (!touching) _impactContact = null;
+        }
     }
 
     internal static void RespawnForRestart(MapWorld world)
@@ -234,6 +284,7 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         _carrierVelocity = _beforeContact = Vector2.zero;
         _momentumStep = double.NegativeInfinity;
         _launchedBy = null;
+        _impactContact = null;
         _respawnStep = Time.fixedTimeAsDouble;
         if (_body.simulated && gameObject.activeInHierarchy) _body.WakeUp();
     }
@@ -304,15 +355,20 @@ internal sealed class MapPhysicsBox : MonoBehaviour
     {
         _carrier = null;
         _carrierVelocity = Vector2.zero;
+        _impactContact = null;
     }
 
     private void OnCollisionEnter2D(Collision2D collision)
     {
         ReceiveBoxMomentum(collision);
-        if (_launchPlayer && _respawnStep != Time.fixedTimeAsDouble)
+        if (_launchPlayer && _impactContact == null && _respawnStep != Time.fixedTimeAsDouble)
         {
             var impulse = MapMomentum.ImpactPlayer(collision, _beforeContact, _body.mass / (_body.mass + 1f) * (1f + _bounce) * _impactStrength, true);
-            if (!HasZipRide && impulse.sqrMagnitude > 0f) _body.linearVelocity -= impulse / _body.mass;
+            if (impulse.sqrMagnitude > 0f)
+            {
+                _impactContact = collision.collider.GetComponentInParent<Movement>();
+                if (!HasZipRide) _body.linearVelocity -= impulse / _body.mass;
+            }
         }
         PushFromContact(collision);
     }
@@ -348,8 +404,9 @@ internal sealed class MapPhysicsBox : MonoBehaviour
         var player = playerCollider.GetComponentInParent<Movement>();
         if (!PlayerIsActive(player)) return;
         IgnorePlayerImpulse(playerCollider);
-        MapBoxPlayerContacts.Separate(playerCollider, this);
-        var towardBox = _body.position - (Vector2)playerCollider.bounds.center;
+        var surface = collision.otherCollider != null ? collision.otherCollider : Collider;
+        MapBoxPlayerContacts.Separate(playerCollider, this, surface);
+        var towardBox = (Vector2)surface.bounds.center - (Vector2)playerCollider.bounds.center;
         if (gameObject.CompareTag("Ground"))
         {
             // A side contact can refill even if wall jumping is locked. The

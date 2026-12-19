@@ -1,4 +1,5 @@
-import type { BoxMotionOptions } from '../content/physicsBoxes.js';
+import type { BoxMotionOptions, BoxTile } from '../content/physicsBoxes.js';
+import { CELL, cellKey } from '../core/types.js';
 import { BASE_PHYSICS } from './physics.js';
 import type { Box } from './step.js';
 
@@ -15,8 +16,31 @@ const PUSH_SPEED = 210 / 60;
 const DASH_SPEED = 1650 / 60;
 const DASH_LIFT = 285 / 60;
 
-export const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-export const touches = (a: Box, b: Box): boolean => overlaps({ x: a.x - 0.2, y: a.y - 0.2, w: a.w + 0.4, h: a.h + 0.4 }, b);
+const rectangleOverlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const rectangleCache = new WeakMap<readonly BoxTile[], Box[]>();
+/** Use the same rectangular cover as the loader, cached for each immutable painted shape. */
+function tileRectangles(tiles: readonly BoxTile[]): Box[] {
+  const cached = rectangleCache.get(tiles);
+  if (cached) return cached;
+  const remaining = new Set(tiles.map(([x, y]) => cellKey(x, y)));
+  const parts: Box[] = [];
+  for (const [x, y] of [...tiles].sort((a, b) => a[1] - b[1] || a[0] - b[0])) {
+    if (!remaining.has(cellKey(x, y))) continue;
+    let w = 1, h = 1;
+    while (remaining.has(cellKey(x + w, y))) w++;
+    while (Array.from({ length: w }, (_, col) => remaining.has(cellKey(x + col, y + h))).every(Boolean)) h++;
+    parts.push({ x: x * CELL, y: y * CELL, w: w * CELL, h: h * CELL });
+    for (let row = 0; row < h; row++) for (let col = 0; col < w; col++) remaining.delete(cellKey(x + col, y + row));
+  }
+  rectangleCache.set(tiles, parts);
+  return parts;
+}
+/** Ordinary boxes keep their single rectangle; painted boxes collide only at occupied cells. */
+export const boxRects = (box: Box): Box[] => box.tiles?.length
+  ? tileRectangles(box.tiles).map(part => ({ ...part, x: box.x + part.x, y: box.y + part.y })) : [box];
+export const overlaps = (a: Box, b: Box): boolean => rectangleOverlaps(a, b) && (!a.tiles && !b.tiles ||
+  boxRects(a).some(part => boxRects(b).some(other => rectangleOverlaps(part, other))));
+export const touches = (a: Box, b: Box): boolean => boxRects(a).some(part => overlaps({ x: part.x - 0.2, y: part.y - 0.2, w: part.w + 0.4, h: part.h + 0.4 }, b));
 
 /** Find the contact point in short steps so a fast fall or dash cannot cross a collider. */
 function slide(box: PhysicsBox, axis: 'x' | 'y', delta: number, blocked: Blocked): boolean {
@@ -56,7 +80,7 @@ export function stepBoxes(boxes: readonly PhysicsBox[], blocked: Blocked, player
       const incoming = box[speed];
       let other: PhysicsBox | undefined, hitPlayer = false;
       const hits = (b: Box): boolean => {
-        if (blocked(b)) return true;
+        if (boxRects(b).some(blocked)) return true;
         if (overlaps(b, player)) { hitPlayer = true; return true; }
         const hit = boxes.find(o => o !== box && overlaps(b, o));
         if (hit) other = hit;
@@ -96,7 +120,7 @@ export function pushBox(box: PhysicsBox, delta: number, boxes: readonly PhysicsB
   if (!dashing && wallSliding && box.spawn.wallSlidePush !== true) return;
   const dir = Math.sign(delta);
   const limit = dashing ? DASH_SPEED * (box.spawn.launchForce ?? 100) / 100 : PUSH_SPEED * (box.spawn.pushSpeed ?? 100) / 100;
-  slide(box, 'x', dir * Math.min(Math.abs(delta), limit * timeScale), (b) => blocked(b) || boxes.some((o) => o !== box && overlaps(b, o)));
+  slide(box, 'x', dir * Math.min(Math.abs(delta), limit * timeScale), (b) => boxRects(b).some(blocked) || boxes.some((o) => o !== box && overlaps(b, o)));
 }
 
 export function launchBox(box: PhysicsBox, vx: number, vy: number): void {

@@ -7,6 +7,7 @@ import type { Tool, ToolApi } from './types.js';
 import { MARKER_KINDS, TRIGGERS } from '../content/triggers.js';
 import { contentLayerOf } from '../core/layers.js';
 import { UPGRADE_BOXES } from '../content/upgradeBoxes.js';
+import { boxTiles, PHYSICS_BOXES, tileBoxAt } from '../content/physicsBoxes.js';
 
 /** The eight drag handles of a trigger zone: sx / sy are -1 (left / bottom), 0 (middle) or 1 (right / top). */
 export const ZONE_HANDLES: Array<{ sx: -1 | 0 | 1; sy: -1 | 0 | 1 }> = [
@@ -116,7 +117,7 @@ export const select: Tool = {
         if (members.some((m) => m.layer === t.layer && m.key === t.key)) { group = { grab: p.cell, members }; api.redraw(); return; }
       }
       api.select({ layer: t.layer, key: t.key });
-      dragFrom = { layer: t.layer, key: t.key, value: t.value, ...(t.content === UPGRADE_BOXES ? { grab: p.cell } : {}) };
+      dragFrom = { layer: t.layer, key: t.key, value: t.value, ...(t.content === UPGRADE_BOXES || t.content === PHYSICS_BOXES ? { grab: p.cell } : {}) };
     } else {
       // gates, resets, spawns and screens sit over the map: they are what is left under the pointer
       const g = courseHit(api.map, p.cell.x, p.cell.y);
@@ -173,6 +174,13 @@ export const select: Tool = {
         const layerId = m.layer.indexOf('@') < 0 ? 'main' : m.layer.slice(m.layer.indexOf('@') + 1);
         if (api.map.layerDefs.find((l) => l.id === layerId)?.locked) return;
         if (api.map.has(m.layer, m.to) && !memberTargets.has(idOf(m.layer, m.to))) return;
+        if (contentLayerOf(m.layer) === PHYSICS_BOXES) {
+          const at = parseKey(m.to);
+          if (boxTiles(m.value).some(([x, y]) => {
+            const hit = tileBoxAt(api.map, m.layer, at.x + x, at.y + y);
+            return hit && !memberTargets.has(idOf(m.layer, hit.key));
+          })) return;
+        }
       }
       api.beginStroke();
       for (const m of moves) api.edit(m.layer, m.key, undefined);
@@ -205,6 +213,13 @@ export const select: Tool = {
     const layerId = dragFrom.layer.indexOf('@') < 0 ? 'main' : dragFrom.layer.slice(dragFrom.layer.indexOf('@') + 1);
     const def = api.map.layerDefs.find((l) => l.id === layerId);
     if (def?.locked || api.map.has(dragFrom.layer, to)) return;
+    if (contentLayerOf(dragFrom.layer) === PHYSICS_BOXES) {
+      const at = parseKey(to), moving = dragFrom;
+      if (boxTiles(moving.value).some(([x, y]) => {
+        const hit = tileBoxAt(api.map, moving.layer, at.x + x, at.y + y);
+        return hit && hit.key !== moving.key;
+      })) return;
+    }
     api.beginStroke();
     api.edit(dragFrom.layer, dragFrom.key, undefined);
     api.edit(dragFrom.layer, to, dragFrom.value);

@@ -14,24 +14,33 @@ export interface Atlas {
 
 export const emptyAtlas: Atlas = { has: () => false, source: () => null, draw: () => false, size: () => null, stretch: () => false };
 
-function make(img: CanvasImageSource | null): Atlas {
+function make(img: CanvasImageSource | null, boxSheet: CanvasImageSource | null): Atlas {
+  const source = (name: string) => {
+    const box = /^physics_box_(\d+)$/.exec(name);
+    if (box) {
+      const i = Number(box[1]);
+      return boxSheet && i < 47 ? { img: boxSheet, x: (i % 8) * 32, y: Math.floor(i / 8) * 32, w: 32, h: 32 } : null;
+    }
+    const r = ATLAS_INDEX[name];
+    return img && r ? { img, x: r[0], y: r[1], w: r[2], h: r[3] } : null;
+  };
   return {
-    has: (name) => img !== null && ATLAS_INDEX[name] !== undefined,
-    source: (name) => (img && ATLAS_INDEX[name] ? { img, x: ATLAS_INDEX[name][0], y: ATLAS_INDEX[name][1], w: ATLAS_INDEX[name][2], h: ATLAS_INDEX[name][3] } : null),
-    size: (name) => (ATLAS_INDEX[name] ? [ATLAS_INDEX[name][2], ATLAS_INDEX[name][3]] : null),
+    has: (name) => source(name) !== null,
+    source,
+    size: (name) => { const sprite = source(name); return sprite ? [sprite.w, sprite.h] : ATLAS_INDEX[name] ? [ATLAS_INDEX[name][2], ATLAS_INDEX[name][3]] : null; },
     stretch(ctx, name, x, y, w, h, alpha) {
-      const r = ATLAS_INDEX[name];
-      if (!img || !r) return false;
+      const sprite = source(name);
+      if (!sprite) return false;
       const prev = ctx.globalAlpha;
       if (alpha !== undefined) ctx.globalAlpha = prev * alpha;
-      ctx.drawImage(img, r[0], r[1], r[2], r[3], x, y, w, h);
+      ctx.drawImage(sprite.img, sprite.x, sprite.y, sprite.w, sprite.h, x, y, w, h);
       ctx.globalAlpha = prev;
       return true;
     },
     draw(ctx, name, x, y, size, opts) {
-      const r = ATLAS_INDEX[name];
-      if (!img || !r) return false;
-      const [sx, sy, sw, sh] = r;
+      const sprite = source(name);
+      if (!sprite) return false;
+      const { img, x: sx, y: sy, w: sw, h: sh } = sprite;
       const q = opts?.quarter;
       const m = opts?.matrix;
       const prevAlpha = ctx.globalAlpha;
@@ -61,13 +70,14 @@ let shared: Promise<Atlas> | null = null;
 /** Load the sheet once; every caller (editor, previews) shares it. Resolves with an atlas that draws nothing if the image is missing. */
 export function loadAtlas(url = 'amp/art/atlas.png'): Promise<Atlas> {
   if (!shared) {
-    shared = new Promise((resolve) => {
-      if (typeof Image === 'undefined') { resolve(emptyAtlas); return; }
+    const load = (path: string) => new Promise<CanvasImageSource | null>((resolve) => {
+      if (typeof Image === 'undefined') { resolve(null); return; }
       const img = new Image();
-      img.onload = () => resolve(make(img));
-      img.onerror = () => resolve(emptyAtlas);
-      img.src = url;
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = path;
     });
+    shared = Promise.all([load(url), load('amp/art/box-tiles.png')]).then(([img, boxes]) => make(img, boxes));
   }
   return shared;
 }

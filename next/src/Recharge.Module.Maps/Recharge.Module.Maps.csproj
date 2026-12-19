@@ -20,6 +20,8 @@
     <EmbeddedResource Include="Assets/rainbow-star-orange.png" LogicalName="Recharge.Module.Maps.RainbowStar.png" />
     <EmbeddedResource Include="../Recharge.App/ui-src/amp/art/atlas.png" LogicalName="Recharge.Module.Maps.EditorAtlas.png" />
     <EmbeddedResource Include="../Recharge.App/ui-src/amp/atlas-index.ts" LogicalName="Recharge.Module.Maps.EditorAtlasIndex" />
+    <EmbeddedResource Include="../Recharge.App/ui-src/amp/art/box-tiles.png" LogicalName="Recharge.Module.Maps.BoxTiles.png" />
+    <EmbeddedResource Include="../Recharge.App/ui-src/amp/box-tile-masks.ts" LogicalName="Recharge.Module.Maps.BoxTileMasks" />
     <Reference Include="UnityEngine"><HintPath>$(GameManagedDir)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameManagedDir)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.ParticleSystemModule"><HintPath>$(GameManagedDir)/UnityEngine.ParticleSystemModule.dll</HintPath><Private>false</Private></Reference>

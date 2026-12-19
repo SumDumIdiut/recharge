@@ -77,12 +77,17 @@ internal sealed class MapMomentum
         foreach (var box in world.PhysicsBoxes)
         {
             if (box == null || !box.InheritJump || !box.isActiveAndEnabled || !box.Body.simulated || !box.Collider.enabled) continue;
-            var support = box.Collider.bounds;
-            float width = Mathf.Min(bounds.max.x, support.max.x) - Mathf.Max(bounds.min.x, support.min.x);
-            float height = Mathf.Min(bounds.max.y, support.max.y) - Mathf.Max(bounds.min.y, support.min.y);
-            bool top = width > 0.1f && Mathf.Abs(bounds.min.y - support.max.y) <= 1.5f;
-            bool side = player.OnWall && height > 0.1f && Mathf.Min(Mathf.Abs(bounds.min.x - support.max.x), Mathf.Abs(bounds.max.x - support.min.x)) <= 1.5f;
-            if (!top && !side) continue;
+            bool supported = false;
+            foreach (var part in box.Colliders)
+            {
+                var support = part.bounds;
+                float width = Mathf.Min(bounds.max.x, support.max.x) - Mathf.Max(bounds.min.x, support.min.x);
+                float height = Mathf.Min(bounds.max.y, support.max.y) - Mathf.Max(bounds.min.y, support.min.y);
+                bool top = width > 0.1f && Mathf.Abs(bounds.min.y - support.max.y) <= 1.5f;
+                bool side = player.OnWall && height > 0.1f && Mathf.Min(Mathf.Abs(bounds.min.x - support.max.x), Mathf.Abs(bounds.max.x - support.min.x)) <= 1.5f;
+                if (top || side) { supported = true; break; }
+            }
+            if (!supported) continue;
             if (momentum._boxJumpStep != Time.fixedTimeAsDouble || momentum._boxJumpPlayer != player)
             {
                 Add(player, box.MomentumVelocity * box.InheritStrength);

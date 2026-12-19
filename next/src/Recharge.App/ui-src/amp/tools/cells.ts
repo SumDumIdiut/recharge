@@ -3,6 +3,7 @@ import { CONTENT, brushOf } from '../content/index.js';
 import type { ContentType } from '../content/types.js';
 import { COURSE } from '../content/course.js';
 import { norm, tilesOf, type Mover } from '../content/mover.js';
+import { boxTiles, fitsBox, PHYSICS_BOXES, tileBoxAt, type BoxSettings, type BoxTile } from '../content/physicsBoxes.js';
 import { dataLayer } from '../core/layers.js';
 import { cellKey, parseKey, type Cell } from '../core/types.js';
 import type { ToolApi } from './types.js';
@@ -51,6 +52,7 @@ export function putCell(api: ToolApi, x: number, y: number): void {
   if (!dl) return;
   if (picked.content.id === 'arrows') return; // an arrow is drawn along a drag (the arrow tool), not stamped
   if (picked.content.id === 'movers') { paintMoverTile(api, dl, x, y); return; } // a mover is painted as tiles: this adds one (or starts one)
+  if (picked.content.id === PHYSICS_BOXES) { paintBoxTile(api, dl, x, y); return; }
   const key = storeKey(picked.content, x, y, cellKey(x, y), api, dl);
   if (picked.content.exclusive) {
     const layerId = dl.indexOf('@') < 0 ? 'main' : dl.slice(dl.indexOf('@') + 1);
@@ -63,6 +65,35 @@ export function putCell(api: ToolApi, x: number, y: number): void {
   const draft = JSON.parse(JSON.stringify(api.state.draft ?? null));
   if (picked.content.copyForPlacement && api.map.has(dl, key)) return;
   api.edit(dl, key, picked.content.copyForPlacement ? picked.content.copyForPlacement(draft) : draft);
+}
+
+/** Extend the nearest touching physics box without resetting its motion options. */
+function paintBoxTile(api: ToolApi, dl: string, x: number, y: number): void {
+  if (tileBoxAt(api.map, dl, x, y)) return;
+  let grown: { key: string; value: BoxSettings; distance: number } | null = null;
+  for (const [key, value] of api.map.layer(dl)) {
+    const o = parseKey(key);
+    const distance = Math.min(...boxTiles(value).map(([tx, ty]) => Math.max(Math.abs(o.x + tx - x), Math.abs(o.y + ty - y))));
+    if (distance <= 1 && (!grown || distance < grown.distance)) grown = { key, value: (value ?? {}) as BoxSettings, distance };
+  }
+  const key = grown?.key ?? cellKey(x, y), origin = parseKey(key);
+  const value = grown?.value ?? JSON.parse(JSON.stringify(api.state.draft ?? {})) as BoxSettings;
+  const shape: BoxTile[] = grown ? [...boxTiles(value), [x - origin.x, y - origin.y]] : boxTiles(value);
+  if (!fitsBox(shape)) return;
+  const layerId = dl.indexOf('@') < 0 ? 'main' : dl.slice(dl.indexOf('@') + 1);
+  const added = grown ? [[x - origin.x, y - origin.y]] : shape;
+  for (const [tx, ty] of added) {
+    if (tileBoxAt(api.map, dl, origin.x + tx, origin.y + ty)) return;
+  }
+  for (const [tx, ty] of added) {
+    const cell = cellKey(origin.x + tx, origin.y + ty);
+    for (const c of CONTENT) {
+      if (c.layer === COURSE || c.layer === PHYSICS_BOXES || !c.exclusive) continue;
+      const other = dataLayer(c.layer, layerId);
+      if (api.map.has(other, cell)) api.edit(other, cell, undefined);
+    }
+  }
+  api.edit(dl, key, grown ? { ...value, tiles: shape } : value);
 }
 
 /** Painting a tile of the moving platform: onto a mover touching this cell it grows its shape; far from one it places a fresh mover. */

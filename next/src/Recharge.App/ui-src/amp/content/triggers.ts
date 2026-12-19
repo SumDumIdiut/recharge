@@ -51,6 +51,7 @@ export const GAME_TRACKS: Array<[string, string]> = [['Area1Track1', 'Area 1 - t
 export interface Background { image: string; parallax?: number; scale?: number }
 export interface Trigger {
   kind: string; w: number; h: number; once?: boolean;
+  invisible?: boolean;
   tradeSignal?: string;
   music?: string; background?: 'level' | Background;
   group?: string; dx?: number; dy?: number; time?: number; back?: boolean;
@@ -106,6 +107,7 @@ export function triggerLabel(t: Trigger): string {
 export function triggerJson(t: Trigger, x: number, y: number): Json {
   const k = kindOf(t);
   const o: Json = { type: 'trigger', kind: k, x: Math.round(x), y: Math.round(y), w: t.w, h: t.h, ...(t.once ? { once: true } : {}) };
+  if (t.invisible === true) o.invisible = true;
   if (TRADE_TRIGGERS.has(k) && signalName(t.tradeSignal)) o.tradeSignal = signalName(t.tradeSignal);
   if (k === 'media') Object.assign(o, t.music ? { music: t.music } : {}, t.background ? { background: t.background === 'level' ? 'level' : { image: t.background.image, parallax: t.background.parallax ?? 0.8, scale: t.background.scale ?? 1 } } : {});
   if (k === 'background') Object.assign(o, t.background ? { background: t.background === 'level' ? 'level' : { image: t.background.image, parallax: t.background.parallax ?? 0.8, scale: t.background.scale ?? 1 } } : {});
@@ -176,8 +178,8 @@ export const triggers: ContentType = {
     const out: OptionDef[] = [{
       key: 'kind', label: 'Kind', type: 'select', hint: TRIGGER_KINDS[k].about, choices: Object.entries(TRIGGER_KINDS).filter(([v, d]) => !d.hidden || v === k).map(([v, d]) => ({ value: v, label: d.label })),
       get: (v) => kindOf(norm(v)),
-      set: (v, x) => ({ ...newTrigger(String(x)), w: norm(v).w, h: norm(v).h, ...(norm(v).once ? { once: true } : {}), ...(TRADE_TRIGGERS.has(String(x)) && norm(v).tradeSignal ? { tradeSignal: norm(v).tradeSignal } : {}), kind: String(x) }),
-    }];
+      set: (v, x) => ({ ...newTrigger(String(x)), w: norm(v).w, h: norm(v).h, ...(norm(v).once ? { once: true } : {}), ...(norm(v).invisible === true ? { invisible: true } : {}), ...(TRADE_TRIGGERS.has(String(x)) && norm(v).tradeSignal ? { tradeSignal: norm(v).tradeSignal } : {}), kind: String(x) }),
+    }, boolOption('invisible', 'Invisible in game', false, { hint: 'Hides the coloured trigger box in the game while keeping the trigger active and visible in Amplifier.' })];
     if (k === 'media' || k === 'background') {
       if (k === 'media') out.push({ ...selectOption('music', 'Music', '', MUSIC_CHOICES), get: (v) => norm(v).music ?? '', set: (v, x) => { const { music: _m, ...rest } = norm(v); return String(x) ? { ...rest, music: String(x) } : rest; } });
       const custom = typeof t.background === 'object';
@@ -226,7 +228,7 @@ export const triggers: ContentType = {
     if (k !== 'zoom' && k !== 'kill' && k !== 'boost' && k !== 'slowmo' && k !== 'wind') out.push(boolOption('once', 'Only the first time', false));
     if (TRADE_TRIGGERS.has(k)) out.push(textOption('tradeSignal', 'Trade signal', '', { hint: 'Leave empty for a normal touch trigger. Enter a signal name to activate it only from a matching trade.' }));
     out.push(num('w', 'Width', 256, { min: 16, max: 9999, step: 16, unit: 'units' }), num('h', 'Height', 256, { min: 16, max: 9999, step: 16, unit: 'units' }));
-    const sections: Record<string, string> = { kind: 'Trigger', once: 'Trigger', tradeSignal: 'Trigger', w: 'Trigger box', h: 'Trigger box', group: GROUP_KINDS.has(k) ? 'Effect' : 'Group' };
+    const sections: Record<string, string> = { kind: 'Trigger', invisible: 'Trigger', once: 'Trigger', tradeSignal: 'Trigger', w: 'Trigger box', h: 'Trigger box', group: GROUP_KINDS.has(k) ? 'Effect' : 'Group' };
     return out.map(def => ({ ...def, section: sections[def.key] || 'Effect' }));
   },
   draw(env: DrawEnv, _map, _x, _y, value, sx, sy, size) {

@@ -1,16 +1,17 @@
 /** The integrator: step(state, input, world) -> state, exactly one fixed frame, pure and deterministic. No DOM, no clocks. */
 import { BASE_PHYSICS, type Physics } from './physics.js';
-import { boxStates, launchBox, overlaps, pushBox, stepBoxes, touches, type PhysicsBox, type PhysicsBoxSpawn } from './physicsBoxes.js';
+import { boxRects, boxStates, launchBox, overlaps, pushBox, stepBoxes, touches, type PhysicsBox, type PhysicsBoxSpawn } from './physicsBoxes.js';
 import { moveBoxesWithMover, ridesMover } from './moverBoxes.js';
 import { stepUpgrades, type UpgradeWorld, type UpgradeState } from './upgrades.js';
 import type { ZipMomentumOptions } from '../content/mover.js';
+import type { BoxTile } from '../content/physicsBoxes.js';
 
 const CELL = 32;
 
 /** Buttons as a bitmask. */
 export const BUTTON = { LEFT: 1, RIGHT: 2, UP: 4, DOWN: 8, JUMP: 16, DASH: 32 } as const;
 
-export interface Box { x: number; y: number; w: number; h: number }
+export interface Box { x: number; y: number; w: number; h: number; tiles?: readonly BoxTile[] }
 
 /** A platform that moves on a timetable (a mover). `boxAt(clock)` is where its tiles are `clock` frames into its trip (one box per tile); `cycle` is one whole trip. */
 export interface Platform {
@@ -260,7 +261,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   const plats = world.platforms ?? [];
   const hw = P.width / 2, H = P.height;
   const jumpBox = jumpKind && s.boxes?.find(box => box.spawn.inheritJump && (jumpKind === 'jump'
-    ? Math.abs(s.y - box.y - box.h) <= 1.5 && s.x + hw > box.x && s.x - hw < box.x + box.w
+    ? boxRects(box).some(part => Math.abs(s.y - part.y - part.h) <= 1.5 && s.x + hw > part.x && s.x - hw < part.x + part.w)
     : touches(box, startBox)));
   let bx = s.x, by = s.y;
   const groupVisible = (group?: string): boolean => !group || (s.upgrades?.groups?.[group] ?? !world.upgrades?.hiddenGroups.includes(group));
@@ -417,6 +418,15 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   else if (s.boxes) delete n.boxes;
   const boxHit = (x: number, y: number, w: number, h: number): PhysicsBox | undefined =>
     boxes?.find((b) => overlaps({ x, y, w, h }, b));
+  const boxContact = (x: number, y: number, w: number, h: number, axis: 'x' | 'y', velocity: number) => {
+    const owner = boxHit(x, y, w, h);
+    if (!owner) return undefined;
+    const extent = axis === 'x' ? 'w' : 'h';
+    const parts = boxRects(owner).filter(part => overlaps(part, { x, y, w, h }));
+    if (!parts.length) return undefined;
+    const part = parts.reduce((a, b) => velocity > 0 ? a[axis] <= b[axis] ? a : b : a[axis] + a[extent] >= b[axis] + b[extent] ? a : b);
+    return { owner, part };
+  };
   // move one axis at a time; on a hit, rest flush against the cell edge (falling short of it would leave a gap that grows with speed).
   // a slow-mo zone scales this frame's travel (not the stored velocity, so leaving the zone resumes full speed).
   const mvx = (n.vx + momentumX) * slow, mvy = (n.vy + momentumY) * slow;
@@ -435,18 +445,21 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     nx = toLeft ? side.x - hw : side.x + side.w + hw;
     if (n.vx !== 0 && (n.vx > 0) === toLeft) n.vx = 0;
   }
-  const boxSide = boxHit(nx - hw, by, P.width, H);
-  if (boxSide && boxes && nx !== bx) {
+  const sideContact = boxContact(nx - hw, by, P.width, H, 'x', nx - bx);
+  if (sideContact && boxes && nx !== bx) {
+    const boxSide = sideContact.owner;
     refillBox = boxSide.spawn.refreshAbilities === true;
     const right = nx > bx;
-    const edge = right ? boxSide.x - hw : boxSide.x + boxSide.w + hw;
+    const edge = right ? sideContact.part.x - hw : sideContact.part.x + sideContact.part.w + hw;
+    const beforeX = boxSide.x;
     const direction = right ? 1 : -1;
     if ((dashing ? mvx : dir) * direction > 0) {
       if (dashing) launchBox(boxSide, mvx, mvy);
       const wallSliding = wallJumpUnlocked && !n.onGround && !wallLocked && n.vy <= P.apexWindow;
       pushBox(boxSide, nx - edge, boxes, blocked, slow, dashing, wallSliding);
     }
-    const contact = right ? Math.max(bx, boxSide.x - hw) : Math.min(bx, boxSide.x + boxSide.w + hw);
+    const movedEdge = edge + boxSide.x - beforeX;
+    const contact = right ? Math.max(bx, movedEdge) : Math.min(bx, movedEdge);
     const nextX = right ? Math.min(nx, contact) : Math.max(nx, contact);
     if (Math.abs(nextX - nx) > 1e-6) n.vx = 0;
     nx = nextX;
@@ -461,8 +474,9 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     n.vy = 0;
   }
   const platform = platHit(nx - hw, ny, P.width, H);
-  const verticalBox = platform ? undefined : boxHit(nx - hw, ny, P.width, H);
-  const hit = platform ?? verticalBox;
+  const verticalContact = platform ? undefined : boxContact(nx - hw, ny, P.width, H, 'y', mvy);
+  const verticalBox = verticalContact?.owner;
+  const hit = platform ?? verticalContact?.part;
   if (hit) {
     if (dashing && verticalBox && (mvy < 0 ? by >= hit.y + hit.h - 1.5 : mvy > 0 && by + H <= hit.y + 1.5))
       launchBox(verticalBox, mvx, mvy);

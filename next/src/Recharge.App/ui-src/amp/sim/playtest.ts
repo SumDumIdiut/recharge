@@ -4,9 +4,9 @@ import type { Camera } from '../core/camera.js';
 import type { AmpMap } from '../core/map.js';
 import { playerRulesOf } from '../model.js';
 import { CELL } from '../core/types.js';
-import type { Atlas } from '../atlas.js';
+import { emptyAtlas, type Atlas } from '../atlas.js';
 import { drawMoverBody, type Mover } from '../content/mover.js';
-import { drawPhysicsBox } from '../content/physicsBoxes.js';
+import { boxTiles, drawBoxTiles } from '../content/physicsBoxes.js';
 import { drawUpgradeBox, priceText } from '../content/upgradeBoxes.js';
 import { newUpgradeState } from './upgrades.js';
 import { Controller } from './controller.js';
@@ -223,7 +223,7 @@ export class Playtest {
       const group = 'spawn' in box ? box.spawn.group : box.group;
       if (group && this.state.upgrades?.groups?.[group] === false) continue;
       const [x, y] = cam.toScreen(box.x, box.y + box.h);
-      drawPhysicsBox(ctx, x, y, box.w * cam.zoom, box.h * cam.zoom);
+      drawBoxTiles(ctx, atlas ?? emptyAtlas, x, y, CELL * cam.zoom, box.tiles ?? boxTiles({ widthTiles: box.w / CELL, heightTiles: box.h / CELL }));
     }
     this.trail.draw(ctx, cam);
     const b = playerBox(this.state, this.physics);

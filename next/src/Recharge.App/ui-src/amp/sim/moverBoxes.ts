@@ -1,5 +1,5 @@
 import type { PhysicsBox } from './physicsBoxes.js';
-import { touches } from './physicsBoxes.js';
+import { boxRects, touches } from './physicsBoxes.js';
 import type { Box } from './step.js';
 import type { ZipMomentumOptions } from '../content/mover.js';
 
@@ -7,9 +7,9 @@ const CONTACT = 0.1;
 const TIE = 0.001;
 
 export function ridesMover(box: PhysicsBox, tile: Box): boolean {
-  const support = Math.min(box.x + box.w, tile.x + tile.w) - Math.max(box.x, tile.x);
-  return box.vy <= CONTACT && support > CONTACT
-    && Math.abs(box.y - tile.y - tile.h) <= CONTACT;
+  return box.vy <= CONTACT && boxRects(box).some(part => boxRects(tile).some(surface =>
+    Math.min(part.x + part.w, surface.x + surface.w) - Math.max(part.x, surface.x) > CONTACT
+    && Math.abs(part.y - surface.y - surface.h) <= CONTACT));
 }
 
 // An existing overlap belongs to the nearest contact face. Only move a
@@ -24,7 +24,7 @@ function pushesContact(from: Box, to: Box, dx: number, dy: number): boolean {
 }
 
 // Fraction of a step at which a moving rectangle first touches another.
-function sweep(from: Box, to: Box, dx: number, dy: number): number {
+function sweepRect(from: Box, to: Box, dx: number, dy: number): number {
   let enter = 0, leave = 1;
   for (const [a, b, d, size] of [[from.x, to.x, dx, 'w'], [from.y, to.y, dy, 'h']] as const) {
     if (d === 0) {
@@ -37,6 +37,13 @@ function sweep(from: Box, to: Box, dx: number, dy: number): number {
     if (enter >= leave) return 1;
   }
   return enter === 0 && !pushesContact(from, to, dx, dy) ? 1 : enter;
+}
+
+function sweep(from: Box, to: Box, dx: number, dy: number): number {
+  const targets = boxRects(to);
+  let first = 1;
+  for (const part of boxRects(from)) for (const target of targets) first = Math.min(first, sweepRect(part, target, dx, dy));
+  return first;
 }
 
 /** Test the entire move before changing a box. A jam leaves both the boxes and the mover's clock where they were. */
@@ -77,7 +84,7 @@ export function moveBoxesWithMover(boxes: readonly PhysicsBox[], before: readonl
     for (let s = 1; s <= steps; s++) {
       const t = (1 - start[i]) * s / steps;
       const box = boxes[i];
-      if (blocked({ x: box.x + dx * t, y: box.y + dy * t, w: box.w, h: box.h })) return false;
+      if (boxRects({ ...box, x: box.x + dx * t, y: box.y + dy * t }).some(blocked)) return false;
     }
   }
   for (let i = 0; i < boxes.length; i++) {

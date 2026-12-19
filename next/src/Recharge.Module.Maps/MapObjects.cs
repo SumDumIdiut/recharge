@@ -421,7 +421,9 @@ internal static class MapObjects
         // Spikes layer (the one the kill zone already uses) or OnTriggerEnter2D never fires in-game.
         var trigLayer = w.RealTilemap("Spikes");
         if (trigLayer != null) go.layer = trigLayer.gameObject.layer;
-        AddTriggerSprite(go, kind, bw, bh);
+        // Visibility controls only the panel; the collider and trigger behaviour stay active.
+        if (obj["invisible"]?.Type != JTokenType.Boolean || !obj["invisible"].Value<bool>())
+            AddTriggerSprite(go, kind, bw, bh);
         // A zone can belong to a group too, so a show / hide / toggle trigger can switch it on and off. For the
         // group-acting kinds, "group" is instead the target they act on, so they are not members themselves.
         if (kind != "show" && kind != "hide" && kind != "toggle" && kind != "move" && kind != "startZip") MapGroups.Add(w, obj, go);

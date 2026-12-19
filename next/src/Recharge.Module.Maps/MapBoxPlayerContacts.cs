@@ -31,41 +31,46 @@ internal static class MapBoxPlayerContacts
         foreach (var box in world.PhysicsBoxes)
         {
             if (box == null || !box.isActiveAndEnabled || !box.Body.simulated || !box.Collider.enabled) continue;
-            var target = box.Collider.bounds;
             var boxTravel = box.MotionThisStep(dt);
             // Check the swept and stationary box poses first. Only nearby
             // contacts need the more expensive terrain casts.
-            if (!TryClamp(bounds, target, travel, Vector2.zero, out _) &&
-                !TryClamp(bounds, target, travel, boxTravel, out _)) continue;
+            bool near = false;
+            foreach (var part in box.Colliders)
+                if (TryClamp(bounds, part.bounds, travel, Vector2.zero, out _) || TryClamp(bounds, part.bounds, travel, boxTravel, out _)) { near = true; break; }
+            if (!near) continue;
             if (!box.HasZipRide)
             {
                 // Gravity against a floor must not cancel horizontal travel.
-                boxTravel.x = Mathf.Sign(boxTravel.x) * ClearTravel(box.Collider, new Vector2(boxTravel.x, 0f), collider);
-                boxTravel.y = Mathf.Sign(boxTravel.y) * ClearTravel(box.Collider, new Vector2(0f, boxTravel.y), collider);
+                foreach (var part in box.Colliders)
+                {
+                    boxTravel.x = Mathf.Sign(boxTravel.x) * ClearTravel(part, new Vector2(boxTravel.x, 0f), collider);
+                    boxTravel.y = Mathf.Sign(boxTravel.y) * ClearTravel(part, new Vector2(0f, boxTravel.y), collider);
+                }
             }
-            if (TryClamp(bounds, target, travel, boxTravel, out var limited)) travel = limited;
+            foreach (var part in box.Colliders)
+                if (TryClamp(bounds, part.bounds, travel, boxTravel, out var limited)) travel = limited;
         }
         if ((travel - original).sqrMagnitude > MinTravel * MinTravel) body.linearVelocity = travel / dt;
     }
 
     // The correction is local to the colliding box. When a wall or another
     // solid object genuinely traps the player, keep the game's crush behaviour.
-    public static void Separate(Collider2D player, MapPhysicsBox box)
+    public static void Separate(Collider2D player, MapPhysicsBox box, Collider2D surface)
     {
         var body = player.attachedRigidbody;
         if (body == null || !body.simulated) return;
-        var correction = OverlapCorrection(player.bounds, box.Collider.bounds);
+        var correction = OverlapCorrection(player.bounds, surface.bounds);
         float depth = correction.magnitude;
-        if (depth <= Penetration || !player.Distance(box.Collider).isOverlapped) return;
+        if (depth <= Penetration || !player.Distance(surface).isOverlapped) return;
         var normal = correction / depth;
         var move = correction + normal * SeparationSkin;
-        if (ClearTravel(player, move, box.Collider) + MinTravel < move.magnitude) return;
+        if (ClearTravel(player, move, surface, box.Colliders.Count == 1) + MinTravel < move.magnitude) return;
         body.position += move;
         float closingSpeed = Vector2.Dot(body.linearVelocity - box.Body.linearVelocity, normal);
         if (closingSpeed < 0f) body.linearVelocity -= normal * closingSpeed;
     }
 
-    private static float ClearTravel(Collider2D collider, Vector2 delta, Collider2D ignore)
+    private static float ClearTravel(Collider2D collider, Vector2 delta, Collider2D ignore, bool ignoreBody = true)
     {
         float distance = delta.magnitude;
         if (distance <= MinTravel) return distance;
@@ -79,7 +84,8 @@ internal static class MapBoxPlayerContacts
         foreach (var hit in Hits)
         {
             if (hit.collider == null || hit.collider == ignore ||
-                (ignore.attachedRigidbody != null && hit.rigidbody == ignore.attachedRigidbody)) continue;
+                (collider.attachedRigidbody != null && hit.rigidbody == collider.attachedRigidbody) ||
+                (ignoreBody && ignore.attachedRigidbody != null && hit.rigidbody == ignore.attachedRigidbody)) continue;
             var other = hit.rigidbody != null ? hit.rigidbody.GetComponent<MapPhysicsBox>() : null;
             if (MapZipBoxes.Approaches(collider, hit, direction, other)) allowed = Mathf.Min(allowed, hit.distance);
         }
