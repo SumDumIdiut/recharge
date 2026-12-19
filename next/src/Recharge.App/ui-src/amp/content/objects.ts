@@ -91,6 +91,8 @@ export const objects: ContentType = {
     if (t === 'sign') return [
       textOption('text', 'Text', 'Sign', { hint: 'What the sign says.' }),
       { ...textOption('color', 'Colour', '#7bb652'), type: 'color' },
+      numberOption('width', 'Text box width', 281, { min: 16, max: 4000, step: 1, unit: 'units', hint: 'How wide the text box is in the game (bigger = larger text).' }),
+      numberOption('height', 'Text box height', 56, { min: 8, max: 2000, step: 1, unit: 'units', hint: 'How tall the text box is in the game.' }),
       numberOption('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.1 }),
       groupOption(),
     ];
@@ -111,7 +113,9 @@ export const objects: ContentType = {
     if (o?.t === 'sign') {
       ctx.fillStyle = (o.color || '#7bb652');
       ctx.globalAlpha *= o.alpha ?? 1;
-      ctx.font = '700 ' + Math.max(8, Math.round(size * 0.5)) + 'px system-ui, sans-serif';
+      // a bigger text box reads bigger in the preview too (clamped to the cell so the chunk cache stays tidy)
+      const sizeScale = Math.min(1.6, Math.max(0.5, (o.height ?? 56) / 56));
+      ctx.font = '700 ' + Math.max(8, Math.round(size * 0.5 * sizeScale)) + 'px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText((o.text || 'Sign').slice(0, 24), sx + size / 2, sy + size / 2);
