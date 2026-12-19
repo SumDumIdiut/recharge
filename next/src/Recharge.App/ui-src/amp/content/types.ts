@@ -73,6 +73,8 @@ export interface ContentType {
   brushes: Brush[];
   /** The value a brush places (undefined: the brush does not apply). */
   place(brush: Brush, opts: PlaceOptions): unknown;
+  /** Give a freshly painted copy its own identity when the value needs one. */
+  copyForPlacement?(value: unknown): unknown;
   /** The brush that placed a stored value (for the eyedropper). */
   brushOf(value: unknown): { brush: Brush } | null;
   /** The options a value has. */

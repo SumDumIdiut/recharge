@@ -466,6 +466,13 @@ internal class MapUpgradeBox : MonoBehaviour
         }
     }
 
+    // Old clone boxes and new placed boxes can belong to the same course. Their
+    // saved purchases both contribute to the course's local upgrade count.
+    internal static int LinkedPurchases(courseScript course, localUpgrades.localUpgradeSet kind) =>
+        UnityEngine.Object.FindObjectsByType<MapUpgradeBox>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+            .Where(b => b._linked && b._local && !b._pricingOnly && b._course == course && b._box != null && b._box.upgrade == kind)
+            .Sum(b => b.Bought);
+
     public void Unlink(localUpgrades local)
     {
         if (typeof(localUpgrades).GetField("ChildBoxes", Any)?.GetValue(local) is List<upgradeBox> boxes) boxes.Remove(_box);

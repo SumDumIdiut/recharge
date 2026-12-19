@@ -187,6 +187,7 @@ internal class MapManager : MonoBehaviour
             // The area the player starts in: its background, lights and music.
             if (!w.Overlay) MapMedia.ApplyArea(w.Group.SpawnArea, true);
             MapSpawn.Place(w, this);
+            MapPlacedUpgradeBox.RestorePlayerEffects(w);
             StartCoroutine(RefreshersNextFrame(w));
             if (newGame && w.Overlay) StartCoroutine(ShowTutorialGlyphs());
             if (SaveSlots.Active?.RuntimeMap == mapId) SaveSlots.Active.CanCommit = true;

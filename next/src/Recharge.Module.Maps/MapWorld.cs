@@ -49,6 +49,7 @@ internal class MapWorld
     public readonly List<(GameObject go, JObject cfg)> Teleports = new List<(GameObject, JObject)>();
     public readonly Dictionary<string, Sprite> CustomImages = new Dictionary<string, Sprite>();
     public readonly List<MapPhysicsBox> PhysicsBoxes = new List<MapPhysicsBox>();
+    public readonly List<MapPlacedUpgradeBox> UpgradeBoxes = new List<MapPlacedUpgradeBox>();
     public double BoxPlayerContactStep = double.NegativeInfinity;
     public readonly List<MapZipMotion> ZipMotions = new List<MapZipMotion>();
     public Movement ZipPlayer;

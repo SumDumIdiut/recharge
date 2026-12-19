@@ -7,6 +7,8 @@ import { CELL } from '../core/types.js';
 import type { Atlas } from '../atlas.js';
 import { drawMoverBody, type Mover } from '../content/mover.js';
 import { drawPhysicsBox } from '../content/physicsBoxes.js';
+import { drawUpgradeBox, priceText } from '../content/upgradeBoxes.js';
+import { newUpgradeState } from './upgrades.js';
 import { Controller } from './controller.js';
 import { CONFIDENCE, DT, physicsFor, type Physics, type PlayerRules } from './physics.js';
 import { boxStates } from './physicsBoxes.js';
@@ -130,6 +132,13 @@ export class Playtest {
   reset(clearTrail = false, died = false): void {
     const old = this.state;
     this.state = startState(this.spawn.x, this.spawn.y, this.physics);
+    if (this.world.upgrades) {
+      this.state.upgrades = !clearTrail && old.upgrades ? { ...old.upgrades, activeCourse: undefined, completed: undefined, nextBuy: {} } : newUpgradeState(this.world.upgrades);
+      if (!clearTrail && old.upgrades) {
+        this.state.maxAirJumps = old.maxAirJumps; this.state.maxAirDashes = old.maxAirDashes; this.state.dashOn = old.dashOn; this.state.wallOn = old.wallOn;
+        this.state.airJumps = old.maxAirJumps ?? this.physics.airJumps; this.state.airDashes = old.maxAirDashes ?? this.physics.airDashes;
+      }
+    }
     if (!clearTrail) {
       if (this.world.physicsBoxes?.length) this.state.boxes = boxStates(this.world.physicsBoxes, old.boxes ?? [], false, true);
       const platforms = this.world.platforms ?? [];
@@ -193,6 +202,10 @@ export class Playtest {
 
   draw(ctx: CanvasRenderingContext2D, cam: Camera, atlas?: Atlas): void {
     if (atlas) {
+      for (const box of this.world.upgrades?.boxes ?? []) {
+        const [x, y] = cam.toScreen(box.x, box.y);
+        drawUpgradeBox({ ctx, atlas }, box.value, x, y, cam.zoom, this.state.upgrades?.bought[box.id] ?? 0);
+      }
       for (const p of this.platformsAt()) {
         if (!p.boxes.length) continue;
         // the body renders from its bounds: the tiles' lowest x and their highest top
@@ -230,13 +243,18 @@ export class Playtest {
     ctx.fillStyle = 'rgba(16,18,20,0.8)';
     ctx.fillRect(12, cam.height - 70, 520, 58);
     ctx.fillStyle = '#f9ffe4';
-    const t = ((this.finished ?? this.state.f) / 60).toFixed(2);
-    const label = this.finished !== null ? 'FINISHED ' : this.running ? 'PLAYTEST ' : 'PAUSED ';
+    const courseFinish = this.state.upgrades?.completed ? this.state.upgrades.lastRunFrames : undefined;
+    const t = ((this.finished ?? courseFinish ?? this.state.f) / 60).toFixed(2);
+    const label = this.finished !== null || courseFinish !== undefined ? 'FINISHED ' : this.running ? 'PLAYTEST ' : 'PAUSED ';
     const wallJumps = (this.state.wallOn ?? this.physics.wallJumpUnlocked) ? this.state.wallJumps : 0;
     ctx.fillText(label + t + 's   deaths ' + this.deaths + '   air jumps ' + this.state.airJumps + '   wall jumps ' + wallJumps + '   dashes ' + this.state.airDashes, 22, cam.height - 48);
     ctx.fillStyle = 'rgba(249,255,228,0.65)';
     ctx.fillText('Arrows/WASD move · Space/Z jump · Shift/X dash · T pause · R reset · C clear trail · F follow · Esc stop', 22, cam.height - 28);
     ctx.fillText('physics: ' + (Object.values(CONFIDENCE).includes('uncalibrated') ? 'approximate (uncalibrated)' : 'calibrated') + '; abilities from the map rules', 22, cam.height - 14);
+    if (this.state.upgrades) {
+      ctx.fillStyle = 'rgba(16,18,20,0.8)'; ctx.fillRect(12, cam.height - 100, 520, 26);
+      ctx.fillStyle = '#ffb347'; ctx.fillText(Object.entries(this.state.upgrades.currencies).map(([name, value]) => name + ' ' + priceText(value)).join('  ·  '), 22, cam.height - 82, 500);
+    }
   }
 
   has(layer: string): boolean { return layer === COURSE; }

@@ -60,7 +60,9 @@ export function putCell(api: ToolApi, x: number, y: number): void {
       if (api.map.has(other, key)) api.edit(other, key, undefined);
     }
   }
-  api.edit(dl, key, JSON.parse(JSON.stringify(api.state.draft ?? null)));
+  const draft = JSON.parse(JSON.stringify(api.state.draft ?? null));
+  if (picked.content.copyForPlacement && api.map.has(dl, key)) return;
+  api.edit(dl, key, picked.content.copyForPlacement ? picked.content.copyForPlacement(draft) : draft);
 }
 
 /** Painting a tile of the moving platform: onto a mover touching this cell it grows its shape; far from one it places a fresh mover. */

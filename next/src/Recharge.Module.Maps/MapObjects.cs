@@ -30,6 +30,7 @@ internal static class MapObjects
         ["customSprite"] = SpawnCustomSprite,
         ["gameSprite"] = SpawnGameSprite,
         ["physicsBox"] = MapPhysicsBox.Spawn,
+        ["upgradeBox"] = MapPlacedUpgradeBox.Spawn,
         ["clone"] = SpawnClone,
         ["erase"] = LevelOnly(Erase),
         ["hide"] = LevelOnly(Hide),

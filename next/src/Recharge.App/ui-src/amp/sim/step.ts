@@ -2,6 +2,7 @@
 import { BASE_PHYSICS, type Physics } from './physics.js';
 import { boxStates, launchBox, overlaps, pushBox, stepBoxes, type PhysicsBox, type PhysicsBoxSpawn } from './physicsBoxes.js';
 import { moveBoxesWithMover, ridesMover } from './moverBoxes.js';
+import { stepUpgrades, type UpgradeWorld, type UpgradeState } from './upgrades.js';
 
 const CELL = 32;
 
@@ -54,6 +55,7 @@ export interface World {
   /** Moving platforms: solid, and they carry a player standing on them. */
   platforms?: Platform[];
   zipMoversUnlocked?: boolean;
+  upgrades?: UpgradeWorld;
   /** Physics boxes at their starting positions. */
   physicsBoxes?: PhysicsBoxSpawn[];
   /** Whether the box overlaps any solid cell. */
@@ -99,6 +101,7 @@ export interface SimState {
   zin?: boolean[];
   /** Ability overrides set by a Set-abilities zone (undefined = use the map rules in P). */
   maxAirJumps?: number; maxAirDashes?: number; dashOn?: boolean; wallOn?: boolean;
+  upgrades?: UpgradeState;
   /** The camera-distance factor the player is currently under (1 = normal), for the playtest camera. */
   zoom?: number;
   /** An on-screen message and the frame it clears at (for the playtest HUD). */
@@ -176,7 +179,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   if (startedDash) {
     n.dashCooldown = P.dashFrames + P.dashCooldown;
     if (!groundRefill) n.airDashes = s.airDashes - 1;
-    const ay = P.omniDashUnlocked ? (up ? 1 : 0) - (down ? 1 : 0) : 0;
+    const ay = P.omniDashUnlocked || s.upgrades?.unlocks.omniDash ? (up ? 1 : 0) - (down ? 1 : 0) : 0;
     if (dir === 0 && ay === 0) { n.vx = n.facing * P.dashSpeed; n.vy = 0; }
     else { const m = Math.hypot(dir, ay); n.vx = (dir / m) * P.dashSpeed; n.vy = (ay / m) * P.dashSpeed; }
   }
@@ -248,7 +251,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
       const touching = before[i].some(b => s.x + hw >= b.x - 0.5 && s.x - hw <= b.x + b.w + 0.5 && s.y <= b.y + b.h + 0.5 && s.y + H >= b.y - 0.5);
       const boxOnTop = boxes?.some(box => before[i].some(tile => ridesMover(box, tile))) === true;
       let boxTouchHandled = boxOnTop;
-      if (world.zipMoversUnlocked === false) running = false;
+      if (world.zipMoversUnlocked === false && !s.upgrades?.unlocks.zipMovers) running = false;
       else if (p.motion) {
         const mode = p.activation;
         if (mode === 'auto' || (mode === 'trigger' && !!p.group && s.moverSignals?.includes(p.group))
@@ -392,7 +395,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
   }
 
   if (world.hazards.some((h) => overlaps(box, h))) n.dead = true;
-  if (world.end && overlaps(box, world.end)) n.won = true;
+  if (!world.upgrades && world.end && overlaps(box, world.end)) n.won = true;
   if (world.deathY !== undefined && n.y < world.deathY) n.dead = true;
 
   // zone effects: kill / wind every frame inside; launch / teleport / refill once as the player crosses in
@@ -438,6 +441,7 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     if (windX || windY) { n.vx += windX; n.vy += windY; }
   }
   if (n.msgUntil !== undefined && n.f >= n.msgUntil) { n.msg = undefined; n.msgUntil = undefined; }
+  if (world.upgrades && !n.dead) stepUpgrades(s, n, startBox, box, world.upgrades, P0);
   n.zin = inside;
   return n;
 }

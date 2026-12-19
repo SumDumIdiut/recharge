@@ -41,8 +41,10 @@ internal static class MapCourses
             if (go == null || id == null || id.StartsWith("level:")) continue;
             if (!byId.TryGetValue(id, out var course)) { Debug.LogWarning("[RechargeMaps] no course '" + id + "' in the map to link to"); continue; }
             var box = go.GetComponent<MapUpgradeBox>();
+            var placedBox = go.GetComponent<MapPlacedUpgradeBox>();
             var levelBox = go.GetComponent<upgradeBox>();
-            if (box != null) box.LinkCourse(course);
+            if (placedBox != null) placedBox.LinkCourse(course);
+            else if (box != null) box.LinkCourse(course);
             else if (levelBox != null) LinkLevelBox(levelBox, course);
             else go.transform.SetParent(course.transform, true);
             MapCourseCheckpoint.Attach(go, course, id);
@@ -53,7 +55,7 @@ internal static class MapCourses
         {
             var clones = course.transform.Find("Clones");
             var local = course.GetComponentInChildren<localUpgrades>(true);
-            if (clones != null) clones.gameObject.SetActive(local != null && local.GetComponentsInChildren<MapUpgradeBox>(true).Length > 0);
+            if (clones != null) clones.gameObject.SetActive(MapPlacedUpgradeBox.HasCourseBoxes(course, w) || (local != null && local.GetComponentsInChildren<MapUpgradeBox>(true).Length > 0));
         }
 
         LinkLevelCourses(w);
@@ -67,6 +69,7 @@ internal static class MapCourses
             w.OnUnload(() => { if (gate != null) gate.Release(); });
         }
         MapUpgradeBox.RestoreLinkedCourseEffects();
+        MapPlacedUpgradeBox.RestoreCourseEffects(w);
         foreach (var course in byId.Values)
         {
             if (course == null) continue;

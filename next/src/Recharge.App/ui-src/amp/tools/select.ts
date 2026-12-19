@@ -6,6 +6,7 @@ import { topAt } from './cells.js';
 import type { Tool, ToolApi } from './types.js';
 import { MARKER_KINDS, TRIGGERS } from '../content/triggers.js';
 import { contentLayerOf } from '../core/layers.js';
+import { UPGRADE_BOXES } from '../content/upgradeBoxes.js';
 
 /** The eight drag handles of a trigger zone: sx / sy are -1 (left / bottom), 0 (middle) or 1 (right / top). */
 export const ZONE_HANDLES: Array<{ sx: -1 | 0 | 1; sy: -1 | 0 | 1 }> = [
@@ -115,7 +116,7 @@ export const select: Tool = {
         if (members.some((m) => m.layer === t.layer && m.key === t.key)) { group = { grab: p.cell, members }; api.redraw(); return; }
       }
       api.select({ layer: t.layer, key: t.key });
-      dragFrom = { layer: t.layer, key: t.key, value: t.value };
+      dragFrom = { layer: t.layer, key: t.key, value: t.value, ...(t.content === UPGRADE_BOXES ? { grab: p.cell } : {}) };
     } else {
       // gates, resets, spawns and screens sit over the map: they are what is left under the pointer
       const g = courseHit(api.map, p.cell.x, p.cell.y);
@@ -198,7 +199,8 @@ export const select: Tool = {
       api.redraw();
       return;
     }
-    const to = cellKey(p.cell.x, p.cell.y);
+    const from = parseKey(dragFrom.key), grab = dragFrom.grab;
+    const to = grab ? cellKey(from.x + p.cell.x - grab.x, from.y + p.cell.y - grab.y) : cellKey(p.cell.x, p.cell.y);
     if (to === dragFrom.key) return;
     const layerId = dragFrom.layer.indexOf('@') < 0 ? 'main' : dragFrom.layer.slice(dragFrom.layer.indexOf('@') + 1);
     const def = api.map.layerDefs.find((l) => l.id === layerId);
@@ -207,7 +209,7 @@ export const select: Tool = {
     api.edit(dragFrom.layer, dragFrom.key, undefined);
     api.edit(dragFrom.layer, to, dragFrom.value);
     api.endStroke();
-    dragFrom = { ...dragFrom, key: to };
+    dragFrom = { ...dragFrom, key: to, ...(grab ? { grab: p.cell } : {}) };
     api.select({ layer: dragFrom.layer, key: to });
     api.redraw();
   },
