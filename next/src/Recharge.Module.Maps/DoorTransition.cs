@@ -40,6 +40,7 @@ internal class DoorTransition : MonoBehaviour
         public Animator Anim;
         public Image Source;
         public string Scene;
+        public string SceneOverride;
         public Sprite[] Close;
         public float CloseSeconds;
         public float CloseRate;
@@ -49,13 +50,15 @@ internal class DoorTransition : MonoBehaviour
     }
 
     // prepare runs exactly once (saves and the pending map), here or on the game's own path.
-    public static void Run(pauseMenuScript menu, bool hard, Action prepare)
+    public static void Run(pauseMenuScript menu, bool hard, Action prepare, string sceneOverride = null)
     {
         if (Busy) return;
+        if (sceneOverride != null && !Application.CanStreamedLevelBeLoaded(sceneOverride))
+            throw new InvalidOperationException("The gameplay scene could not be loaded: " + sceneOverride);
         Plan plan = null;
-        try { plan = MakePlan(menu, hard, prepare); }
+        try { plan = MakePlan(menu, hard, prepare, sceneOverride); }
         catch (Exception e) { Debug.LogWarning("[RechargeMaps] doors: can't run the transition itself, using the game's: " + e.Message); }
-        if (plan == null) { Fallback(menu, hard, prepare); return; }
+        if (plan == null) { Fallback(menu, hard, prepare, sceneOverride); return; }
 
         if (_host == null)
         {
@@ -68,21 +71,29 @@ internal class DoorTransition : MonoBehaviour
         _host._routine = _host.StartCoroutine(_host.Guard(_host.Sequence(plan)));
     }
 
-    private static void Fallback(pauseMenuScript menu, bool hard, Action prepare)
+    private static void Fallback(pauseMenuScript menu, bool hard, Action prepare, string sceneOverride)
     {
         prepare();
-        if (hard) menu.changeSceneHard(); else menu.changeScene();
+        if (sceneOverride != null)
+        {
+            // The pause menu's native animation returns to MainMenu. If the custom doors cannot
+            // run, load the requested gameplay scene directly so a map test still starts.
+            ChangeSceneSteps(menu, hard);
+            if (SceneManager.LoadSceneAsync(sceneOverride) == null)
+                throw new InvalidOperationException("The gameplay scene could not be loaded: " + sceneOverride);
+        }
+        else if (hard) menu.changeSceneHard(); else menu.changeScene();
     }
 
     // Everything that can be found out before anything is touched.
-    private static Plan MakePlan(pauseMenuScript menu, bool hard, Action prepare)
+    private static Plan MakePlan(pauseMenuScript menu, bool hard, Action prepare, string sceneOverride)
     {
         if (menu == null) return null;
         var anim = Reflect.GetField<Animator>(menu, hard ? "sceneChangeHardAnim" : "sceneChangeAnim");
         if (anim == null || anim.runtimeAnimatorController == null) throw new Exception("no door animator");
         var image = anim.GetComponent<Image>() ?? anim.GetComponentInChildren<Image>(true);
         if (image == null) throw new Exception("no door image");
-        var scene = (anim.GetComponent<SceneTransitionObject>() ?? anim.GetComponentInParent<SceneTransitionObject>())?.sceneToLoad;
+        var scene = sceneOverride ?? (anim.GetComponent<SceneTransitionObject>() ?? anim.GetComponentInParent<SceneTransitionObject>())?.sceneToLoad;
         if (string.IsNullOrEmpty(scene) || !Application.CanStreamedLevelBeLoaded(scene)) throw new Exception("no scene to load ('" + scene + "')");
 
         var clips = anim.runtimeAnimatorController.animationClips;
@@ -92,7 +103,7 @@ internal class DoorTransition : MonoBehaviour
         if (open == null) throw new Exception("no opening clip");
 
         var original = image.sprite;
-        var plan = new Plan { Menu = menu, Hard = hard, Prepare = prepare, Anim = anim, Source = image, Scene = scene };
+        var plan = new Plan { Menu = menu, Hard = hard, Prepare = prepare, Anim = anim, Source = image, Scene = scene, SceneOverride = sceneOverride };
         try
         {
             plan.CloseSeconds = close.events.First(ev => ev.functionName == "loadScene").time;
@@ -188,12 +199,12 @@ internal class DoorTransition : MonoBehaviour
 
         // 1. freeze. The screen as it is now, taken once the frame has been drawn.
         yield return new WaitForEndOfFrame();
-        if (!Freeze(p)) { Teardown(); Fallback(p.Menu, p.Hard, p.Prepare); yield break; }
+        if (!Freeze(p)) { Teardown(); Fallback(p.Menu, p.Hard, p.Prepare, p.SceneOverride); yield break; }
 
         // The saves and pending map; slow (file copies), so the door clock starts after.
         p.Prepare();
         var waitForMap = MapManager.Pending;
-        ChangeSceneSteps(p);
+        ChangeSceneSteps(p.Menu, p.Hard);
         yield return null;
 
         // 2. close, by real time.
@@ -312,8 +323,15 @@ internal class DoorTransition : MonoBehaviour
             _doors.raycastTarget = true;
             _shown = true;
 
-            // The live world is not drawn while the doors close and the next scene loads.
-            foreach (var cam in Camera.allCameras) { _cameras.Add(cam); cam.enabled = false; }
+            // Keep the main camera available to native gameplay scripts (e.g. AspectRatioHandler).
+            // The overlay still covers the old scene while the doors are closing.
+            var main = Camera.main;
+            foreach (var cam in Camera.allCameras)
+            {
+                if (cam == main) continue;
+                _cameras.Add(cam);
+                cam.enabled = false;
+            }
             return true;
         }
         catch (Exception e)
@@ -339,18 +357,18 @@ internal class DoorTransition : MonoBehaviour
     }
 
     // What pauseMenuScript.changeScene does besides playing the animation.
-    private static void ChangeSceneSteps(Plan p)
+    private static void ChangeSceneSteps(pauseMenuScript menu, bool hard)
     {
         if (SceneManager.GetActiveScene().name != "MainMenu")
         {
             if (Saveloader.Instance != null) Saveloader.Instance.manualSave();
-            Reflect.GetField<Movement>(p.Menu, "player")?.gameObject.SetActive(false);
+            Reflect.GetField<Movement>(menu, "player")?.gameObject.SetActive(false);
             // The scene is about to be loaded over a minute at worst: no autosave of a player who isn't there.
             MapSaves.HoldGameSaving();
         }
         Time.timeScale = 1;
-        Reflect.TrySetField(p.Menu, "changingSceneNow", true);
-        globalStats.difficultyLevel = p.Hard ? 1 : 0;
+        Reflect.TrySetField(menu, "changingSceneNow", true);
+        globalStats.difficultyLevel = hard ? 1 : 0;
     }
 
     // The new scene's own doors start shut and open on their own clock; they must end open,

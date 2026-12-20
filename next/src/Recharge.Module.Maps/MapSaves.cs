@@ -69,6 +69,10 @@ public static class MapSaves
     private static bool _savedForSceneChange;
     private static bool _leavingForBaseGame;
 
+    // The old scene has already been saved before the slot changes. Its remaining callbacks
+    // must not write into the next slot while the doors are closing or the map is being built.
+    private static bool SaveBlocked => _savedForSceneChange || _pendingMapId != null || _leavingForBaseGame || MapManager.Pending;
+
     // Mod start: whatever an earlier session left swapped goes back.
     public static void Recover() => SaveSwap.SwapOut();
 
@@ -80,6 +84,7 @@ public static class MapSaves
     internal static void BeginMapScene(string mapId, JObject player, bool asNewGame, SaveSession session)
     {
         SaveCurrent();
+        _savedForSceneChange = true;
         StopGameSaving();
         SaveSlots.Activate(session);
         if (session != null)
@@ -188,14 +193,14 @@ public static class MapSaves
     // active (the scene-change check in Tick would find the player switched off).
     public static void SaveForSceneChange()
     {
-        if (ActiveMapId == null || _savedForSceneChange) return;
+        if (_savedForSceneChange) return;
+        SaveCurrent();
         _savedForSceneChange = true;
-        SaveAll(FolderFor(ActiveMapId));
     }
 
     public static void SaveCourseRun(courseScript course)
     {
-        if (ActiveMapId == null || course == null || SaveSwap.IsSwapped) return;
+        if (ActiveMapId == null || course == null || SaveBlocked || SaveSwap.IsSwapped) return;
         try { SaveObject(course, FolderFor(ActiveMapId)); SaveSlots.Commit(); }
         catch (Exception e) { Debug.LogWarning("[RechargeMaps] saving finished course " + course.courseNumber + " failed: " + e.Message); }
     }
@@ -349,7 +354,7 @@ public static class MapSaves
 
     public static void Autosave()
     {
-        if (ActiveMapId == null || SaveSwap.IsSwapped) return;
+        if (ActiveMapId == null || SaveBlocked || SaveSwap.IsSwapped) return;
         var player = MapUpgrades.GamePlayer();
         if (player != null && player.courseResetPoint != Vector2.zero) return;
         StopGameSaving();
@@ -366,7 +371,7 @@ public static class MapSaves
 
     public static void CheckpointChanged(Movement mv)
     {
-        if (mv == null || ActiveMapId == null || SaveSwap.IsSwapped) return;
+        if (mv == null || ActiveMapId == null || SaveBlocked || SaveSwap.IsSwapped) return;
         var at = mv.respawnPoint;
         // Null means "no checkpoint seen yet", so the map's first one counts as a change.
         if (_lastRespawnPoint != null && at == _lastRespawnPoint.Value) return;
@@ -409,7 +414,7 @@ public static class MapSaves
 
     public static void Tick()
     {
-        if (ActiveMapId == null || _savedForSceneChange || Time.unscaledTime < _nextCheck) return;
+        if (ActiveMapId == null || SaveBlocked || Time.unscaledTime < _nextCheck) return;
         _nextCheck = Time.unscaledTime + 0.2f;
         if (_menus == null || Array.Exists(_menus, m => m == null)) _menus = UnityEngine.Object.FindObjectsByType<pauseMenuScript>(FindObjectsSortMode.None);
         foreach (var menu in _menus)
@@ -423,7 +428,7 @@ public static class MapSaves
 
     public static void Shutdown()
     {
-        if (ActiveMapId != null) SaveAll(FolderFor(ActiveMapId));
+        if (ActiveMapId != null && !SaveBlocked) SaveAll(FolderFor(ActiveMapId));
         SaveSwap.SwapOut();
         // Other OnApplicationQuit handlers may still call native manualSave.
         // Keep the route and library lock alive until the process exits.

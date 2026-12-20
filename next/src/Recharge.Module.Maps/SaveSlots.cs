@@ -156,18 +156,22 @@ internal static class SaveSlots
     {
         var id = Guid.NewGuid().ToString("N");
         var folder = "/RechargeSaveWork/" + id + SaveSwap.Game;
-        if (!fresh)
-        {
-            SaveLibrary.Copy(SaveSwap.Full(SaveSwap.Game), SaveSwap.Full(folder));
-            SaveLibrary.Copy(SaveSwap.Full(SaveSwap.GameBackup), SaveSwap.Full(folder + "backup"));
-        }
-        return new SaveSession
+        var session = new SaveSession
         {
             Entry = new SaveEntry { Metadata = new SaveMetadata { Id = id, Kind = SaveLibrary.Custom } },
             Folder = folder, RuntimeMap = runtimeMap, Fresh = fresh, Temporary = true,
         };
+        try
+        {
+            if (!fresh)
+            {
+                SaveLibrary.Copy(SaveSwap.Full(SaveSwap.Game), SaveSwap.Full(folder));
+                SaveLibrary.Copy(SaveSwap.Full(SaveSwap.GameBackup), SaveSwap.Full(folder + "backup"));
+            }
+            return session;
+        }
+        catch { Discard(session); throw; }
     }
-
     public static void Activate(SaveSession session)
     {
         EndSession();
@@ -212,9 +216,16 @@ internal static class SaveSlots
     {
         var session = Active;
         Active = null;
-        if (session == null || session.PublishFailed) return;
+        Discard(session);
+    }
+
+    internal static void Discard(SaveSession session)
+    {
+        if (session == null || session == Active || session.PublishFailed) return;
         try
         {
+            if (session.Temporary)
+                foreach (var key in ProgressKeys) PlayerPrefs.DeleteKey(Key(session.Entry.Metadata.Id, key));
             var work = Path.GetDirectoryName(SaveSwap.Full(session.Folder));
             if (Directory.Exists(work))
             {

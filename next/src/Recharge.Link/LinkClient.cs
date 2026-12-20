@@ -17,6 +17,7 @@ public sealed class LinkClient : IDisposable
     private readonly LinkOptions _opt;
     private readonly object _gate = new object();
     private readonly CancellationTokenSource _cts = new CancellationTokenSource();
+    private readonly HashSet<string> _deferredIntents = new HashSet<string>(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<JsonNode, Task>> _handlers = new Dictionary<string, Func<JsonNode, Task>>(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> _pendingRequests =
         new ConcurrentDictionary<string, TaskCompletionSource<JsonObject>>();
@@ -61,9 +62,16 @@ public sealed class LinkClient : IDisposable
         lock (_gate) { _port = port; _token = token; }
     }
 
-    public void OnIntent(string kind, Func<JsonNode, Task> handler)
+    public void OnIntent(string kind, Func<JsonNode, Task> handler) => OnIntent(kind, handler, false);
+
+    /// <summary>A deferred intent can take longer than the heartbeat timeout; keep reading the channel while it runs.</summary>
+    public void OnIntent(string kind, Func<JsonNode, Task> handler, bool deferred)
     {
-        lock (_gate) _handlers[kind] = handler;
+        lock (_gate)
+        {
+            _handlers[kind] = handler;
+            if (deferred) _deferredIntents.Add(kind); else _deferredIntents.Remove(kind);
+        }
     }
 
     public void OnIntent(string kind, Action<JsonNode> handler) =>
@@ -250,11 +258,20 @@ public sealed class LinkClient : IDisposable
         if (id == null) return;
         Func<JsonNode, Task>? handler = null;
         LinkChannel? ch;
+        bool deferred;
         lock (_gate)
         {
             ch = _channel;
             if (kind != null) _handlers.TryGetValue(kind, out handler);
+            deferred = kind != null && _deferredIntents.Contains(kind);
         }
+        var args = msg.TryGetValue("args", out var a) ? a : JsonNull.Instance;
+        var reply = ReplyToIntentAsync(ch, id, handler, args);
+        if (!deferred) await reply.ConfigureAwait(false);
+    }
+
+    private static async Task ReplyToIntentAsync(LinkChannel? ch, string id, Func<JsonNode, Task>? handler, JsonNode args)
+    {
         var ack = Frames.Msg("ack");
         ack["id"] = new JsonString(id);
         if (handler == null)
@@ -266,7 +283,7 @@ public sealed class LinkClient : IDisposable
         {
             try
             {
-                await handler(msg.TryGetValue("args", out var a) ? a : JsonNull.Instance).ConfigureAwait(false);
+                await handler(args).ConfigureAwait(false);
                 ack["ok"] = JsonBool.True;
             }
             catch (Exception e)
@@ -277,7 +294,6 @@ public sealed class LinkClient : IDisposable
         }
         if (ch != null) await ch.SendAsync(ack).ConfigureAwait(false);
     }
-
     private static void Raise(Action? a)
     {
         try { a?.Invoke(); } catch (Exception) { }

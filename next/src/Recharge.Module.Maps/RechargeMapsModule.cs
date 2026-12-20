@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Recharge.Loader.Core;
 using Recharge.Loader.Core.Maps;
 using Recharge.ModApi;
@@ -14,7 +15,7 @@ namespace Recharge.Module.Maps;
 /// so a mod folder of that name is skipped by the handover rule. The loader constructs it and calls
 /// <see cref="OnLoad"/> with the host once the pause menu exists.
 /// </summary>
-public sealed class RechargeMapsModule : IBuiltinModule, IRechargeMod
+public sealed class RechargeMapsModule : IBuiltinModule, IRechargeMod, IMapPlaytest
 {
     public static System.Collections.IEnumerator WrapZipMotion(System.Collections.IEnumerator motion, PlatformMover mover) =>
         MapZipBoxes.Wrap(motion, mover);
@@ -106,32 +107,22 @@ public sealed class RechargeMapsModule : IBuiltinModule, IRechargeMod
         PlayRequestedTestMap();
     }
 
-    // The map maker's "Test in game" writes the map, then autoplay.txt naming it, then launches the game.
-    private static void PlayRequestedTestMap()
+    public Task TestMapAsync(string mapId) => MapPlaytest.Start(mapId);
+
+    // Keep the older autoplay file entry point working. Wait for the same test to finish before
+    // consuming its request, so a slow menu or a failed transition cannot silently lose it.
+    private async void PlayRequestedTestMap()
     {
         var request = MapPaths.AutoplayFile;
         if (!File.Exists(request)) return;
-        string mapId;
         try
         {
-            mapId = File.ReadAllText(request).Trim();
-            File.Delete(request);
+            var mapId = File.ReadAllText(request).Trim();
+            if (mapId.Length == 0) return;
+            await TestMapAsync(mapId);
+            if (File.Exists(request) && File.ReadAllText(request).Trim() == mapId) File.Delete(request);
         }
-        catch (Exception e)
-        {
-            Debug.LogWarning("[RechargeMaps] couldn't read the map maker's test request: " + e.Message);
-            return;
-        }
-        if (mapId.Length == 0) return;
-
-        var menu = PauseMenuHelper.FindMenu();
-        // Always start the game first and load the map once gameplay's Player exists.
-        if (menu != null)
-        {
-            var session = SaveSlots.HasHooks ? SaveSlots.PrepareTest(mapId, MapDefinition.Read(mapId)?.Player != null) : null;
-            MapManager.Instance.PlayMap(mapId, menu, true, session);
-        }
-        else Debug.LogWarning("[RechargeMaps] no menu to start test map '" + mapId + "' from");
+        catch (Exception e) { Debug.LogWarning("[RechargeMaps] map maker's test request: " + e.Message); }
     }
 
     public void OnUnload() { }

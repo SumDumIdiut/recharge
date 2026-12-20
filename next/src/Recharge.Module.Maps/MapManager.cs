@@ -79,11 +79,14 @@ internal class MapManager : MonoBehaviour
             throw new InvalidOperationException("The selected map could not be loaded.");
         // The doors close, the scene loads and the map is built behind them; the game's own
         // changeScene is the fallback. The save and pending map are set up before the scene goes.
+        // In gameplay the same door animator goes back to MainMenu. A map switch must
+        // reload the normal gameplay scene, where the fresh player and map can be built.
+        var scene = SceneManager.GetActiveScene().name == "MainMenu" ? null : "Overworld";
         DoorTransition.Run(menu, false, () =>
         {
             MapSaves.BeginMapScene(mapId, def?.Player, asNewGame, session);
             _pendingMapId = mapId;
-        });
+        }, scene);
     }
 
     // Back to Base Game / B-side from a map: the map is saved and released as the doors close.

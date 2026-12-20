@@ -64,6 +64,7 @@ public sealed class GameLinkController
 {
     public const string JoinIntent = "lobby.join";
     public const string PlayIntent = "play.map";
+    public const string TestIntent = "test.map";
     public const string HostIntent = "lobby.host";
 
     private readonly LinkClient _client;

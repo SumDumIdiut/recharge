@@ -76,13 +76,16 @@ export const ampPage: PageModule = {
     const redoButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Redo (Ctrl+Y)' } }, h('span', { text: 'Redo' }));
     const fitButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Fit the map in view (F)' } }, h('span', { text: 'Fit' }));
     const testButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Save, then launch the game straight into this map' } }, h('span', { text: 'Test in game' }));
+    const hotSwapButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Save and reload this map in the running modded game' } }, h('span', { text: 'Hot Swap' }));
+    hotSwapButton.disabled = true;
     const uploadButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Save, then open your uploads to share this map' } }, h('span', { text: 'Upload' }));
     const saveButton = h('button', { className: 'btn btn-primary amp-save', attrs: { type: 'button', title: 'Save (Ctrl+S)' } }, h('span', { text: 'Save' }));
     const backButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button' } }, h('span', { text: 'Back' }));
     const loadButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Open a saved map' } }, h('span', { text: 'Load map' }));
 
     const editor = new AmpEditor(canvas, opened.map, atlas);
-    const markDirty = (): void => { dirty = true; status.textContent = 'Unsaved changes'; };
+    let changeVersion = 0;
+    const markDirty = (): void => { changeVersion++; dirty = true; status.textContent = 'Unsaved changes'; };
     const tools = toolPalette(editor);
     const picker = brushPicker(editor, atlas);
     const rules = rulesPanel(editor, markDirty);
@@ -100,7 +103,7 @@ export const ampPage: PageModule = {
 
     const side = h('div', { className: 'amp-side' }, picker.el);
     const inspector = h('div', { className: 'amp-inspector' }, props.el, layers.el, backdrop.el, rules.el);
-    const top = h('div', { className: 'amp-bar' }, backButton, nameInput, undoButton, redoButton, fitButton, h('span', { className: 'amp-spacer' }), status, loadButton, testButton, uploadButton, saveButton);
+    const top = h('div', { className: 'amp-bar' }, backButton, nameInput, undoButton, redoButton, fitButton, h('span', { className: 'amp-spacer' }), status, loadButton, testButton, hotSwapButton, uploadButton, saveButton);
     const body = h('div', { className: 'amp-body' }, tools.el, canvas, inspector, side);
     const root = h('div', { className: 'amp-root' }, top, body, bar.el);
     document.body.appendChild(root);
@@ -111,60 +114,84 @@ export const ampPage: PageModule = {
     fitButton.addEventListener('click', () => editor.fit());
     nameInput.addEventListener('input', () => { editor.map.name = nameInput.value; markDirty(); });
 
-    let saving = false;
-    const save = async (): Promise<void> => {
-      if (saving) return;
-      saving = true;
+    let saving: Promise<boolean> | null = null;
+    const save = (): Promise<boolean> => {
+      if (saving) return saving;
       saveButton.disabled = true;
       status.textContent = 'Saving…';
-      try {
-        const name = nameInput.value.trim() || 'Untitled map';
-        editor.map.name = name;
-        // freshly uploaded images (not yet on disk) ride along as base64; the bridge writes them to the map's assets/ folder
-        const assets = editor.map.images
-          .filter((i) => i.dirty && i.url)
-          .map((i) => ({ name: i.name, b64: i.url.slice(i.url.indexOf(',') + 1) }));
-        const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)), ...(assets.length ? { assets } : {}) });
-        for (const i of editor.map.images) i.dirty = false;
-        if (!mapId) window.history.replaceState(null, '', '#/amp/' + encodeURIComponent(result.id));
-        mapId = result.id;
-        clearPreviewCache();
-        dirty = false;
-        status.textContent = 'Saved as ' + result.id;
-        toast('Saved ' + name, 'success');
-      } catch (error) {
-        status.textContent = 'Save failed: ' + describeError(error);
-        toast('Could not save: ' + describeError(error), 'error');
-      } finally {
-        saving = false;
-        saveButton.disabled = false;
-      }
+      const version = changeVersion;
+      saving = (async (): Promise<boolean> => {
+        try {
+          const name = nameInput.value.trim() || 'Untitled map';
+          editor.map.name = name;
+          // freshly uploaded images (not yet on disk) ride along as base64; the bridge writes them to the map's assets/ folder
+          const assets = editor.map.images
+            .filter((i) => i.dirty && i.url)
+            .map((i) => ({ name: i.name, b64: i.url.slice(i.url.indexOf(',') + 1) }));
+          const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)), ...(assets.length ? { assets } : {}) });
+          if (!mapId) window.history.replaceState(null, '', '#/amp/' + encodeURIComponent(result.id));
+          mapId = result.id;
+          clearPreviewCache();
+          if (version === changeVersion) {
+            for (const i of editor.map.images) i.dirty = false;
+            dirty = false;
+          }
+          status.textContent = dirty ? 'Unsaved changes' : 'Saved as ' + result.id;
+          toast('Saved ' + name, 'success');
+          return true;
+        } catch (error) {
+          status.textContent = 'Save failed: ' + describeError(error);
+          toast('Could not save: ' + describeError(error), 'error');
+          return false;
+        }
+      })().finally(() => { saving = null; saveButton.disabled = false; });
+      return saving;
     };
     saveButton.addEventListener('click', () => void save());
 
-    // Test in game: save the map to the library, then start the game modded into it (game.testMap uses the loader's
-    // autoplay.txt on a fresh launch so the map opens as a new game, not the main menu; it falls back to a live intent).
-    const testInGame = async (): Promise<void> => {
-      testButton.disabled = true;
+    let testing = false, linked = false, gameTesting = false, checking = false, closed = false;
+    const refreshTestButtons = (): void => {
+      testButton.disabled = testing || gameTesting;
+      hotSwapButton.disabled = testing || gameTesting || !linked;
+    };
+    const checkGame = async (): Promise<void> => {
+      if (checking || closed) return;
+      checking = true;
       try {
-        await save();
-        if (!mapId || dirty) return;
-        status.textContent = 'Launching the game…';
-        await call('game.testMap', { folder: mapId });
-        status.textContent = 'Launched ' + mapId;
-        toast('Launching IGTAP into ' + (nameInput.value.trim() || mapId) + '. Other mods are off until you close the game.', 'success');
+        const state = await call<{ running?: boolean; lobby?: unknown; testing?: boolean }>('game.state');
+        linked = state.running === true && !state.lobby;
+        gameTesting = state.testing === true;
+      } catch { linked = false; gameTesting = false; }
+      finally { checking = false; if (!closed) refreshTestButtons(); }
+    };
+    void checkGame();
+    const gameTimer = window.setInterval(() => void checkGame(), 1000);
+
+    // Both actions use the game's test-map transition and wait for confirmation after the map is built.
+    const testInGame = async (hotSwap = false): Promise<void> => {
+      if (testing) return;
+      testing = true;
+      refreshTestButtons();
+      try {
+        if (!await save() || !mapId || dirty) return;
+        const testName = nameInput.value.trim() || mapId;
+        status.textContent = hotSwap ? 'Reloading the map…' : 'Starting map test…';
+        await call(hotSwap ? 'game.hotSwapMap' : 'game.testMap', { folder: mapId });
+        status.textContent = dirty ? 'Unsaved changes' : 'Testing ' + mapId;
+        toast('Loaded ' + testName + ' in IGTAP.', 'success');
       } catch (error) {
-        status.textContent = 'Could not launch: ' + describeError(error);
-        toast('Could not launch the game: ' + describeError(error), 'error');
+        status.textContent = 'Could not load map: ' + describeError(error);
+        toast('Could not load the map: ' + describeError(error), 'error');
       } finally {
-        testButton.disabled = false;
+        testing = false;
+        if (!closed) { refreshTestButtons(); void checkGame(); }
       }
     };
     testButton.addEventListener('click', () => void testInGame());
+    hotSwapButton.addEventListener('click', () => void testInGame(true));
     uploadButton.addEventListener('click', () => {
-      void save().then(() => { if (mapId && !dirty) go('#/library?kind=maps&view=uploads'); });
+      void save().then((saved) => { if (saved && mapId && !dirty) go('#/library?kind=maps&view=uploads'); });
     });
-
     // Load map: a dropdown of saved maps; picking one opens it (same route the library's Edit uses).
     let loadMenu: HTMLElement | null = null;
     function onLoadDocDown(e: PointerEvent): void {
@@ -259,6 +286,8 @@ export const ampPage: PageModule = {
     (window as unknown as { __amp?: unknown }).__amp = { editor, save, refresh, testInGame };
 
     teardown = () => {
+      closed = true;
+      window.clearInterval(gameTimer);
       closeLoadMenu();
       window.removeEventListener('keydown', onKey);
       editor.dispose();

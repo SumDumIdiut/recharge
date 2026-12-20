@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Recharge.Core.Json;
 using Recharge.Link;
@@ -17,6 +18,7 @@ namespace Recharge.App.Game
     public sealed class GameSession : IDisposable
     {
         public static readonly TimeSpan IntentTimeout = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan TestIntentTimeout = TimeSpan.FromSeconds(110);
 
         private readonly Func<string?> _findGame;
         private readonly IGameLauncher _launcher;
@@ -28,7 +30,10 @@ namespace Recharge.App.Game
         private LinkServer? _server;
         private (string Kind, JsonNode? Args)? _pending;
         private bool _disposed;
-        private bool _watching;
+        private readonly SemaphoreSlim _launchGate = new SemaphoreSlim(1, 1);
+        private int _launchGeneration;
+        private int _testing;
+        private DateTime _startingUntil;
 
         /// <param name="switchBuild">Deploys the vanilla (false) or modded (true) build in the game folder before a launch; returns a detail line.</param>
         public GameSession(Func<string?> findGame, IGameLauncher launcher, LinkOptions? options = null, Func<string, bool, string>? switchBuild = null,
@@ -54,6 +59,7 @@ namespace Recharge.App.Game
             if (s != null) foreach (var kv in s.State) o[kv.Key] = kv.Value;
             // "running" is always a bool: true only while a game is connected to the app.
             o["running"] = IsRunning ? JsonBool.True : JsonBool.False;
+            o["testing"] = Volatile.Read(ref _testing) != 0 ? JsonBool.True : JsonBool.False;
             return o;
         }
 
@@ -129,95 +135,170 @@ namespace Recharge.App.Game
             return res;
         }
 
+        /// <summary>One editor test at a time, whether it starts a process or reloads a running one.</summary>
+        public async Task<JsonObject> TestMapAsync(string folder, bool hotSwap)
+        {
+            if (Interlocked.CompareExchange(ref _testing, 1, 0) != 0)
+                throw new InvalidOperationException("game: a map test is already loading");
+            try
+            {
+                var args = new JsonObject { ["folder"] = new JsonString(folder) };
+                return await LaunchAsync(GameLinkController.TestIntent, args, true, waitForTest: true, connectedOnly: hotSwap).ConfigureAwait(false);
+            }
+            finally { Volatile.Write(ref _testing, 0); }
+        }
+
         /// <summary>
         /// game.launch: when the game is already connected only the intent is sent; otherwise the build is switched when asked (modded or
         /// vanilla), the game is started, and the intent is sent as soon as it connects. Returns {launched, intent?, build?}.
         /// </summary>
-        public async Task<JsonObject> LaunchAsync(string? intentKind, JsonNode? intentArgs, bool? modded = null)
+        public Task<JsonObject> LaunchAsync(string? intentKind, JsonNode? intentArgs, bool? modded = null) =>
+            LaunchAsync(intentKind, intentArgs, modded, false, false);
+
+        private async Task<JsonObject> LaunchAsync(string? intentKind, JsonNode? intentArgs, bool? modded,
+            bool waitForTest, bool connectedOnly)
         {
-            LinkServer server;
-            bool alreadyRunning;
-            lock (_gate)
-            {
-                if (_disposed) throw new ObjectDisposedException(nameof(GameSession));
-                if (_server == null)
-                {
-                    _server = new LinkServer(_options);
-                    _server.Start();
-                    _server.Connected += OnConnected;
-                    // The game asks the app to share a local map privately (for multiplayer): the app holds the hub
-                    // login, so the game sends only the folder name and the app zips + uploads it from disk.
-                    _server.OnRequest("map.sharePrivate", ShareMapPrivatelyAsync);
-                }
-                server = _server;
-                alreadyRunning = server.IsConnected;
-                if (!alreadyRunning && intentKind != null) _pending = (intentKind, intentArgs);
-            }
-
-            var result = new JsonObject();
-            if (alreadyRunning)
-            {
-                result["launched"] = JsonBool.False;
-                if (intentKind != null) result["intent"] = AckJson(await server.SendIntentAsync(intentKind, intentArgs, IntentTimeout).ConfigureAwait(false));
-                return result;
-            }
-
-            string game = _findGame() ?? throw new InvalidOperationException("io: IGTAP wasn't found");
-            string appId = ReadAppId(game) ?? AppIdFromManifest(game)
-                ?? throw new InvalidOperationException("io: couldn't find IGTAP's Steam app id (no steam_appid.txt and no Steam app manifest for the game)");
-            await WaitForPreviousGameToExit(game).ConfigureAwait(false);
-            if (modded != null && _switchBuild != null)
-            {
-                try { result["build"] = new JsonString(_switchBuild(game, modded.Value)); }
-                catch
-                {
-                    lock (_gate) _pending = null;
-                    throw;
-                }
-            }
-            LinkLaunchFile.Write(game, server.EnvironmentValue);
-            _launcher.Launch(game, appId, server.EnvironmentValue);
-            // Modded leaves a hooked build on disk; revert to vanilla once this run ends so a plain Steam launch isn't modded.
-            if (modded == true) StartRevertWatch(game);
-            result["launched"] = JsonBool.True;
-            return result;
-        }
-
-        /// <summary>After a modded launch, restore the vanilla build once the game closes so Steam launches aren't still modded.</summary>
-        private void StartRevertWatch(string game)
-        {
-            if (_switchBuild == null || _isRunning == null) return;
-            lock (_gate) { if (_watching) return; _watching = true; }
-            _ = Task.Run(() => WatchAndRevertAsync(game));
-        }
-
-        private async Task WatchAndRevertAsync(string game)
-        {
+            await _launchGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                // Wait until the game is actually seen running before arming the revert, so a slow Steam start isn't swapped out from under it.
-                DateTime appearBy = DateTime.UtcNow + TimeSpan.FromSeconds(90);
-                while (!_isRunning!(game))
+                string? game = _findGame();
+                LinkServer? server = Server;
+                var result = new JsonObject();
+                if (server != null && server.IsConnected && (game == null || _isRunning == null || _isRunning(game)))
                 {
-                    if (_disposed) return;
-                    if (DateTime.UtcNow >= appearBy) return; // launch never came up: leave the build as set
-                    await Task.Delay(500).ConfigureAwait(false);
+                    result["launched"] = JsonBool.False;
+                    if (intentKind != null) result["intent"] = AckJson(await server.SendIntentAsync(intentKind, intentArgs,
+                        waitForTest ? TestIntentTimeout : IntentTimeout).ConfigureAwait(false));
+                    return result;
                 }
+                if (connectedOnly) throw new InvalidOperationException("game: start IGTAP with Test in game before using Hot Swap");
+                if (game == null) throw new InvalidOperationException("io: IGTAP wasn't found");
+                lock (_gate)
+                {
+                    if (_disposed) throw new ObjectDisposedException(nameof(GameSession));
+                    if (DateTime.UtcNow < _startingUntil)
+                        throw new InvalidOperationException("game: IGTAP is still starting - try again once it has loaded");
+                }
+                string appId = ReadAppId(game) ?? AppIdFromManifest(game)
+                    ?? throw new InvalidOperationException("io: couldn't find IGTAP's Steam app id (no steam_appid.txt and no Steam app manifest for the game)");
+                await WaitForPreviousGameToExit(game).ConfigureAwait(false);
+
+                // Each new process has its own link. The last process can still have a socket briefly as it shuts down.
+                LinkServer? previous;
+                lock (_gate)
+                {
+                    if (_disposed) throw new ObjectDisposedException(nameof(GameSession));
+                    previous = _server;
+                    _server = null;
+                    _pending = null;
+                }
+                previous?.Dispose();
+                server = new LinkServer(_options);
+                bool deployedModded = false;
+                try
+                {
+                    server.Start();
+                    server.Connected += () => OnConnected(server);
+                    server.OnRequest("map.sharePrivate", ShareMapPrivatelyAsync);
+                    int generation;
+                    lock (_gate)
+                    {
+                        if (_disposed) throw new ObjectDisposedException(nameof(GameSession));
+                        _server = server;
+                        if (!waitForTest && intentKind != null) _pending = (intentKind, intentArgs);
+
+                        // Invalidate the previous run's revert before deploying this run. The watcher takes the same lock
+                        // around its final check and swap, so it cannot restore vanilla between deployment and Steam starting.
+                        // Older app builds used this file. Do not start a stale test alongside the new request.
+                        if (waitForTest) File.Delete(Path.Combine(game, "Recharge", "Mods", "recharge.maps", "autoplay.txt"));
+                        generation = ++_launchGeneration;
+                        if (modded != null && _switchBuild != null)
+                        {
+                            result["build"] = new JsonString(_switchBuild(game, modded.Value));
+                            deployedModded = modded.Value;
+                        }
+                        LinkLaunchFile.Write(game, server.EnvironmentValue);
+                        _startingUntil = DateTime.UtcNow + TimeSpan.FromSeconds(90);
+                        _launcher.Launch(game, appId, server.EnvironmentValue);
+                    }
+                    if (_isRunning != null) _ = Task.Run(() => WatchRunAsync(game, generation, modded == true));
+                }
+                catch
+                {
+                    lock (_gate)
+                    {
+                        _startingUntil = DateTime.MinValue;
+                        _pending = null;
+                        if (_server == server) _server = null;
+                        if (deployedModded && _switchBuild != null && _isRunning != null && !_isRunning(game))
+                            try { _switchBuild(game, false); } catch { /* best effort after a failed launch */ }
+                    }
+                    server.Dispose();
+                    LinkLaunchFile.Delete(game);
+                    throw;
+                }
+                result["launched"] = JsonBool.True;
+                if (waitForTest && intentKind != null)
+                {
+                    await WaitForConnectionAsync(game, server).ConfigureAwait(false);
+                    result["intent"] = AckJson(await server.SendIntentAsync(intentKind, intentArgs, TestIntentTimeout).ConfigureAwait(false));
+                }
+                return result;
+            }
+            finally { _launchGate.Release(); }
+        }
+
+        private async Task WaitForConnectionAsync(string game, LinkServer server)
+        {
+            DateTime until = DateTime.UtcNow + TimeSpan.FromSeconds(90);
+            bool appeared = false;
+            while (!server.IsConnected)
+            {
+                lock (_gate) { if (_disposed) throw new ObjectDisposedException(nameof(GameSession)); }
+                if (_isRunning != null)
+                {
+                    if (_isRunning(game)) appeared = true;
+                    else if (appeared) throw new InvalidOperationException("game: IGTAP closed before Recharge connected");
+                }
+                if (DateTime.UtcNow >= until) throw new InvalidOperationException("game: Recharge did not connect to IGTAP; check the loader installation");
+                await Task.Delay(250).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Track the process requested by this launch, and return a modded run to vanilla after it closes.</summary>
+        private async Task WatchRunAsync(string game, int generation, bool revert)
+        {
+            DateTime appearBy = DateTime.UtcNow + TimeSpan.FromSeconds(90);
+            while (!_isRunning!(game))
+            {
+                lock (_gate) { if (_disposed || generation != _launchGeneration) return; }
+                if (DateTime.UtcNow >= appearBy) return;
+                await Task.Delay(500).ConfigureAwait(false);
+            }
+            lock (_gate)
+            {
+                if (_disposed || generation != _launchGeneration) return;
+                _startingUntil = DateTime.MinValue;
+            }
+            while (true)
+            {
                 while (_isRunning(game))
                 {
-                    if (_disposed) return;
+                    lock (_gate) { if (_disposed || generation != _launchGeneration) return; }
                     await Task.Delay(1000).ConfigureAwait(false);
                 }
                 await Task.Delay(1500).ConfigureAwait(false); // let files release before the swap
-                if (_disposed) return;
-                try { _switchBuild!(game, false); } catch { /* best-effort; a failed revert just stays modded */ }
-            }
-            finally
-            {
-                lock (_gate) _watching = false;
+                lock (_gate)
+                {
+                    if (_disposed || generation != _launchGeneration) return;
+                    if (_isRunning(game)) continue;
+                    LinkLaunchFile.Delete(game);
+                    if (revert && _switchBuild != null)
+                        try { _switchBuild(game, false); } catch { /* best-effort; a failed revert just stays modded */ }
+                    return;
+                }
             }
         }
-
         /// <summary>
         /// A game that was just closed can still be shutting down; starting Steam's launch then (or switching builds under it) leaves the new one
         /// on a black window. Waits for the old process to go, and refuses with a plain reason when it doesn't within the limit.
@@ -246,11 +327,15 @@ namespace Recharge.App.Game
             return AckJson(await s.SendIntentAsync(kind, args, IntentTimeout).ConfigureAwait(false));
         }
 
-        private void OnConnected()
+        private void OnConnected(LinkServer connected)
         {
             (string Kind, JsonNode? Args)? pending;
             LinkServer? server;
-            lock (_gate) { pending = _pending; _pending = null; server = _server; }
+            lock (_gate)
+            {
+                if (_server != connected) return;
+                pending = _pending; _pending = null; server = _server; _startingUntil = DateTime.MinValue;
+            }
             if (pending == null || server == null) return;
             _ = server.SendIntentAsync(pending.Value.Kind, pending.Value.Args, IntentTimeout);
         }

@@ -51,27 +51,27 @@ namespace Recharge.App.Bridge
                 string kind = KindOf(args);
                 return (JsonNode)await session().SendIntentAsync(kind, args.TryGetValue("args", out JsonNode a) ? a : null).ConfigureAwait(false);
             });
-            // game.testMap: the map maker's "Test in game". For a fresh launch it writes the loader's autoplay.txt, so the Maps
-            // module plays the map as a new game the moment it loads (robust - no menu-timing race). If the game is already up,
-            // it falls back to the live play.map intent.
-            registry.Register("game.testMap", async args =>
+            // Both paths use the test intent, which completes when the loader has built the requested map.
+            // Hot Swap only sends to the currently connected game; Test in game can start a fresh process.
+            async Task<JsonNode> TestMap(JsonObject args, bool hotSwap)
             {
                 if (!args.TryGetValue("folder", out JsonNode f) || f is not JsonString fs || fs.Value.Length == 0)
                     throw new ArgumentException("missing string argument: folder");
-                string folder = fs.Value;
                 string game = GameFinder.Find() ?? throw new InvalidOperationException("io: IGTAP wasn't found");
+                string path = Recharge.App.Create.CreateService.Child(Recharge.App.Create.CreateService.MapsDir(game), fs.Value);
+                if (!File.Exists(Path.Combine(path, "map.json"))) throw new InvalidOperationException("map: the saved map was not found");
                 string? blocked = intentBlocker?.Invoke();
                 if (blocked != null) throw new InvalidOperationException(blocked);
-                if (Recharge.App.Library.GameProcess.IsRunning(game))
-                {
-                    var intentArgs = new JsonObject { ["folder"] = new JsonString(folder) };
-                    return (JsonNode)await session().LaunchAsync("play.map", intentArgs, true).ConfigureAwait(false);
-                }
-                string autoplay = Path.Combine(game, "Recharge", "Mods", "recharge.maps", "autoplay.txt");
-                Directory.CreateDirectory(Path.GetDirectoryName(autoplay)!);
-                File.WriteAllText(autoplay, folder);
-                return (JsonNode)await session().LaunchAsync(null, null, true).ConfigureAwait(false);
-            });
+                var result = await session().TestMapAsync(fs.Value, hotSwap).ConfigureAwait(false);
+                if (!result.TryGetValue("intent", out JsonNode ack) || ack is not JsonObject answer ||
+                    !answer.TryGetValue("ok", out JsonNode ok) || ok is not JsonBool success || !success.Value)
+                    throw new InvalidOperationException(ack is JsonObject error && error.TryGetValue("error", out JsonNode detail) && detail is JsonString message
+                        ? (message.Value == "unknown intent" ? "game: restart IGTAP with Test in game to update the loader" : message.Value)
+                        : "game: the map test was not confirmed by Recharge");
+                return result;
+            }
+            registry.Register("game.testMap", args => TestMap(args, false));
+            registry.Register("game.hotSwapMap", args => TestMap(args, true));
             registry.Register("game.state", args => Task.FromResult<JsonNode>(session().State()));
             // Is this game folder's IGTAP running (whether or not it's linked to the app), and which build is deployed.
             registry.Register("game.running", args => Task.Run<JsonNode>(() =>

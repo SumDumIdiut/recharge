@@ -109,8 +109,8 @@ public static class RechargeLoaderBootstrap
     {
         try
         {
-            SharedLink = LinkClient.FromEnvironment()
-                ?? LinkLaunchFile.Consume(Path.GetDirectoryName(Application.dataPath) ?? ".");
+            SharedLink = LinkLaunchFile.Consume(Path.GetDirectoryName(Application.dataPath) ?? ".")
+                ?? LinkClient.FromEnvironment();
             Recharge.Module.Skins.SkinsModule.SharedLink = SharedLink;
             Recharge.Module.Net.RechargeNetModule.SharedLink = SharedLink;
             // Connecting waits until the built-in modules have registered their intent handlers (see Init): the app sends its first
