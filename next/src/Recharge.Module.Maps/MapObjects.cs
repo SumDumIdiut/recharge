@@ -407,6 +407,15 @@ internal static class MapObjects
     private static void AddTriggerSprite(GameObject go, string kind, float w, float h) =>
         ZonePanel.Add(go, ZonePanel.Hex(TriggerHex.TryGetValue(kind, out var hex) ? hex : "ffffff", Color.white), w, h);
 
+    // Match the native checkpoint's trigger layer. The Spikes layer is part
+    // of Movement's blocking ground/wall probes, so ordinary zones on it
+    // make a standing player appear airborne while inside the zone.
+    internal static int NativeTriggerLayer()
+    {
+        var checkpoint = RealAssetPalette.Get<checkpointScript>();
+        return checkpoint != null ? checkpoint.gameObject.layer : 0;
+    }
+
     // A zone acting as the player walks in: switching the music / background,
     // a group, or doing something to the player. A kill zone is the game's own spikeScript.
     private static void SpawnTrigger(MapWorld w, JObject obj)
@@ -420,11 +429,9 @@ internal static class MapObjects
         box.isTrigger = true;
         float bw = obj["w"]?.Value<float>() ?? 256f, bh = obj["h"]?.Value<float>() ?? 256f;
         box.size = new Vector2(bw, bh);
-        // The player only reports trigger overlaps on a layer its collider interacts with in the physics matrix.
-        // Fresh objects land on the Default layer, which the player does NOT collide with - so put every trigger on the
-        // Spikes layer (the one the kill zone already uses) or OnTriggerEnter2D never fires in-game.
-        var trigLayer = w.RealTilemap("Spikes");
-        if (trigLayer != null) go.layer = trigLayer.gameObject.layer;
+        // Ordinary triggers use the game's native non-blocking layer.
+        // Kill zones below still use the game's own spike layer.
+        go.layer = NativeTriggerLayer();
         // Visibility controls only the panel; the collider and trigger behaviour stay active.
         if (obj["invisible"]?.Type != JTokenType.Boolean || !obj["invisible"].Value<bool>())
             AddTriggerSprite(go, kind, bw, bh);

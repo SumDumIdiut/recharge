@@ -63,10 +63,14 @@ internal static class NodeSpawner
             var box = go.AddComponent<BoxCollider2D>();
             box.isTrigger = m.Collider == null || m.Collider.Trigger;
             box.size = new Vector2(obj["w"]?.Value<float>() ?? 64f, obj["h"]?.Value<float>() ?? 64f);
-            // On the Default layer the player never reports a trigger overlap; the Spikes layer is the one it interacts
-            // with (what kill zones use), so every event node needs it or its OnTriggerEnter never fires in-game.
-            var spikes = w.RealTilemap("Spikes");
-            if (spikes != null) go.layer = spikes.gameObject.layer;
+            // Non-lethal trigger volumes must stay out of the player's
+            // blocking ground/wall probes, just like ordinary map triggers.
+            if (box.isTrigger && !m.HasKill) go.layer = MapObjects.NativeTriggerLayer();
+            else
+            {
+                var spikes = w.RealTilemap("Spikes");
+                if (spikes != null) go.layer = spikes.gameObject.layer;
+            }
         }
 
         if (m.HasKill) go.AddComponent<spikeScript>();

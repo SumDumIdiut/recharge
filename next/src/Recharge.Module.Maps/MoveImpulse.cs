@@ -7,7 +7,7 @@ namespace Recharge.Module.Maps;
 // so a direct body.linearVelocity write from a trigger is gone on the very next frame - which is why launch
 // pads and wind did nothing in-game. The game's own spring (SpringScript -> Movement.hitSpring) instead writes
 // the internal Velocity (vertical, gravity-integrated, persists) and addMomentum (horizontal, decays but is not
-// input-clobbered). We mirror that here. All members used are public on Movement (Velocity, onGround, addMomentum).
+// input-clobbered). We mirror that here. The short native takeoff window is set through MoveStat.
 internal static class MoveImpulse
 {
     // A one-shot launch of (vx, vy) game units/second, like a spring/launch pad.
@@ -17,6 +17,17 @@ internal static class MoveImpulse
         try
         {
             mv.onGround = false;
+            if (v.y > 0f)
+            {
+                // Native springs protect takeoff with a short recent-jump
+                // window. Without it, the ground probe cancels a launch
+                // while the player is still touching the floor.
+                mv.OnWall = false;
+                MoveStat.SetBool(mv, "MostRecentUpwardsMoveWasNormalJump", false);
+                MoveStat.SetBool(mv, "recentlyJumped", true);
+                mv.CancelInvoke("endRecentJump");
+                mv.Invoke("endRecentJump", 0.03f);
+            }
             mv.Velocity = new Vector2(mv.Velocity.x, v.y);
             if (Mathf.Abs(v.x) > 0.01f) mv.addMomentum(new Vector2(Mathf.Sign(v.x), 0f), Mathf.Abs(v.x) / 10f);
         }
