@@ -12,7 +12,7 @@ export interface Brush {
   /** Picker group heading. */
   group: string;
   /** What the picker thumbnail shows: the game's tiles, one sprite, a deco image, an uploaded image (data URL), a letter, or a mover's own tile shape. */
-  thumb: { vine?: string; moss?: boolean; set?: string; tile?: string; sprite?: string; deco?: string; image?: string; matrix?: readonly number[]; glyph?: string; color?: string; arrow?: boolean; mover?: unknown };
+  thumb: { vine?: string; moss?: boolean; set?: string; tile?: string; sprite?: string; deco?: string; native?: string; image?: string; matrix?: readonly number[]; glyph?: string; color?: string; arrow?: boolean; mover?: unknown };
 }
 
 /**

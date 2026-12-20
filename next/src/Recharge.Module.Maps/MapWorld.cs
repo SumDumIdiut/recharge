@@ -47,6 +47,7 @@ internal class MapWorld
     // The level's own checkpoints the map files under a course (checkpoint, course id), resolved with the courses.
     public readonly List<(checkpointScript checkpoint, string course)> CheckpointLinks = new List<(checkpointScript, string)>();
     public readonly List<(GameObject go, JObject cfg)> Teleports = new List<(GameObject, JObject)>();
+    public readonly List<(TeleporterScript device, JObject cfg)> NativeTeleports = new List<(TeleporterScript, JObject)>();
     public readonly Dictionary<string, Sprite> CustomImages = new Dictionary<string, Sprite>();
     public readonly List<MapPhysicsBox> PhysicsBoxes = new List<MapPhysicsBox>();
     public readonly List<MapPlacedUpgradeBox> UpgradeBoxes = new List<MapPlacedUpgradeBox>();

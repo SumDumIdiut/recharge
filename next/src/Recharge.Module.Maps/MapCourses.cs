@@ -83,6 +83,7 @@ internal static class MapCourses
                 MapCloneVisibility.LogCourse(pair.Value.courseNumber + (string.IsNullOrEmpty(pair.Key) ? "" : " (" + pair.Key + ")"), pair.Value.GetComponentInChildren<clonesScript>(true));
         ApplyLevelRespawns(w);
         WireTeleporters(w);
+        MapNativeObjects.WireTeleporters(w);
         // Every finish line logs the run and the best time it leaves, the level's courses' too.
         foreach (var end in UnityEngine.Object.FindObjectsByType<endGate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             if (end != null && end.gameObject.scene.IsValid() && Reflect.GetField<bool>(end, "isEndOfCourse") && end.GetComponent<MapFinishLog>() == null)

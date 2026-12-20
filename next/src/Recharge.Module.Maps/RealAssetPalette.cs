@@ -315,7 +315,7 @@ internal static class RealAssetPalette
         File.WriteAllText(manifestPath, manifestJson);
     }
 
-    private static byte[] ExtractSpritePng(Sprite sprite)
+    internal static byte[] ExtractSpritePng(Sprite sprite)
     {
         var srcTex = sprite.texture;
         var rect = sprite.textureRect;

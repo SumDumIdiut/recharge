@@ -1,5 +1,6 @@
 /** The game's tile sprites, cut from the game's own tile atlas into one image (art/atlas.png, index in atlas-index.ts). */
 import { ATLAS_INDEX } from './atlas-index.js';
+import { loadNativeArt } from './native-art.js';
 
 /** [a, b, c, d] 2x2 matrix as the game stores it ([1,0,0,1] is identity, y up). */
 export type Matrix = readonly [number, number, number, number];
@@ -79,5 +80,5 @@ export function loadAtlas(url = 'amp/art/atlas.png'): Promise<Atlas> {
     });
     shared = Promise.all([load(url), load('amp/art/box-tiles.png')]).then(([img, boxes]) => make(img, boxes));
   }
-  return shared;
+  return Promise.all([shared, loadNativeArt()]).then(([atlas]) => atlas);
 }

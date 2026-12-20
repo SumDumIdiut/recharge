@@ -140,6 +140,8 @@ export class Playtest {
       }
     }
     if (!clearTrail) {
+      this.state.visitedTeleporters = old.visitedTeleporters;
+      if (old.orbReady) this.state.orbReady = Object.fromEntries(Object.entries(old.orbReady).map(([id, ready]) => [id, Math.max(0, ready - old.f)]));
       if (this.world.physicsBoxes?.length) this.state.boxes = boxStates(this.world.physicsBoxes, old.boxes ?? [], false, true);
       const platforms = this.world.platforms ?? [];
       const keep = (i: number) => platforms[i].motion && !(died ? platforms[i].resetDeath : platforms[i].resetCourse);
@@ -183,8 +185,9 @@ export class Playtest {
     // a Camera-zoom trigger pulls the view out (size>1 = see further); 1 restores the editor's zoom
     this.camera.zoom = this.baseZoom / Math.max(0.1, this.state.zoom ?? 1);
     if (this.follow) {
-      this.camera.x += (this.state.x - this.camera.x) * 0.12;
-      this.camera.y += (this.state.y + 40 - this.camera.y) * 0.12;
+      const target = this.state.cameraTarget ?? [this.state.x, this.state.y + 40];
+      this.camera.x += (target[0] - this.camera.x) * 0.12;
+      this.camera.y += (target[1] - this.camera.y) * 0.12;
     }
     this.redraw();
     this.raf = requestAnimationFrame((t) => this.frame(t));

@@ -11,6 +11,7 @@ import { UPGRADE_BOXES } from './content/upgradeBoxes.js';
 import { addLayer, dataLayer, layerIdOf, moveLayer, removeLayer, type Role } from './core/layers.js';
 import { onBackdropLoaded, type BackdropId } from './backdrop.js';
 import { onDecoLoaded } from './deco-art.js';
+import { onNativeArtLoaded } from './native-art.js';
 import { onMossLoaded } from './moss-art.js';
 import { onVineLoaded } from './vine-art.js';
 import { onCourseArtLoaded } from './course-view.js';
@@ -78,7 +79,7 @@ export class AmpEditor {
       select: (sel) => { this.state.selection = sel; this.state.multi = []; this.onState(); },
       setLayer: (id) => this.setLayer(id),
     };
-    this.unlisten.push(onBackdropLoaded(() => this.redraw()), onDecoLoaded(() => this.redraw()), onMossLoaded(() => this.redraw()), onVineLoaded(() => this.redraw()), onCourseArtLoaded(() => this.redraw()), onImageLoaded(() => this.redraw()));
+    this.unlisten.push(onBackdropLoaded(() => this.redraw()), onDecoLoaded(() => this.redraw()), onNativeArtLoaded(() => this.redraw()), onMossLoaded(() => this.redraw()), onVineLoaded(() => this.redraw()), onCourseArtLoaded(() => this.redraw()), onImageLoaded(() => this.redraw()));
     this.playtest = this.makePlaytest();
     this.bind();
     this.observer = new ResizeObserver(() => this.resize());

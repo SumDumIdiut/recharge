@@ -2,6 +2,7 @@
 import { CONTENT, brushOf } from '../content/index.js';
 import type { ContentType } from '../content/types.js';
 import { COURSE } from '../content/course.js';
+import { NATIVE_OBJECTS } from '../content/nativeObjects.js';
 import { norm, tilesOf, type Mover } from '../content/mover.js';
 import { boxTiles, fitsBox, PHYSICS_BOXES, tileBoxAt, type BoxSettings, type BoxTile } from '../content/physicsBoxes.js';
 import { dataLayer } from '../core/layers.js';
@@ -33,7 +34,10 @@ export function clearCell(api: ToolApi, x: number, y: number): void {
       // a content type may erase more subtly than a whole cell clear (a mover keeps its shape minus one tile)
       const part = c.eraseAt?.(x, y, api.map, dl) ?? null;
       const at = part ? part.key : storeKey(c, x, y, key, api, dl);
-      if (api.map.has(dl, at)) api.edit(dl, at, part ? part.value : undefined);
+      if (api.map.has(dl, at)) {
+        api.edit(dl, at, part ? part.value : undefined);
+        if (c.layer === NATIVE_OBJECTS) c.cleanup?.(api.map, (l, k, v) => api.edit(l, k, v));
+      }
     }
   }
 }
@@ -59,7 +63,10 @@ export function putCell(api: ToolApi, x: number, y: number): void {
     for (const c of CONTENT) {
       if (c.layer === COURSE || !c.exclusive || c === picked.content) continue;
       const other = dataLayer(c.layer, layerId);
-      if (api.map.has(other, key)) api.edit(other, key, undefined);
+      if (api.map.has(other, key)) {
+        api.edit(other, key, undefined);
+        if (c.layer === NATIVE_OBJECTS) c.cleanup?.(api.map, (l, k, v) => api.edit(l, k, v));
+      }
     }
   }
   const draft = JSON.parse(JSON.stringify(api.state.draft ?? null));
@@ -67,6 +74,46 @@ export function putCell(api: ToolApi, x: number, y: number): void {
   api.edit(dl, key, picked.content.copyForPlacement ? picked.content.copyForPlacement(draft) : draft);
 }
 
+/** A shape is a single tile stamp. Physics boxes need all its tiles at once: the order
+ * in which the outline or ellipse is enumerated may leave temporary disconnected pieces. */
+export function putCells(api: ToolApi, cells: Cell[]): void {
+  if (api.state.content !== PHYSICS_BOXES || api.state.brush !== 'physicsBox' || cells.length <= 1) {
+    for (const c of cells) putCell(api, c.x, c.y);
+    return;
+  }
+  const dl = api.layerFor(PHYSICS_BOXES);
+  if (!dl) return;
+  const origin = cells[0];
+  if (!fitsBox(cells.map(({ x, y }) => [x - origin.x, y - origin.y]))) return;
+  const available = cells.filter(({ x, y }) => !tileBoxAt(api.map, dl, x, y));
+  if (!available.length) return;
+
+  // Like the brush, extend a box that touches the stroke. Prefer overlap to adjacency;
+  // preserve the settings and separate bodies of any other boxes already on the map.
+  const requested = new Set(cells.map(({ x, y }) => cellKey(x, y)));
+  const neighbours = new Set<string>();
+  for (const { x, y } of cells) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) neighbours.add(cellKey(x + dx, y + dy));
+  let grown: { key: string; value: BoxSettings; shape: BoxTile[]; added: BoxTile[]; distance: number } | null = null;
+  for (const [key, raw] of api.map.layer(dl)) {
+    const value = (raw ?? {}) as BoxSettings;
+    const o = parseKey(key), previous = boxTiles(value);
+    const keys = previous.map(([x, y]) => cellKey(o.x + x, o.y + y));
+    const distance = keys.some(k => requested.has(k)) ? 0 : keys.some(k => neighbours.has(k)) ? 1 : Infinity;
+    if (!Number.isFinite(distance) || (grown && distance >= grown.distance)) continue;
+    const added = available.map(({ x, y }): BoxTile => [x - o.x, y - o.y]);
+    const shape = [...previous, ...added];
+    if (fitsBox(shape)) grown = { key, value, shape, added, distance };
+  }
+  if (grown) {
+    writeBoxTiles(api, dl, grown.key, { ...grown.value, tiles: grown.shape }, grown.added);
+    return;
+  }
+  // Anchor the new body to an occupied cell, including for hollow shapes and ellipses.
+  const first = available[0];
+  const shape = available.map(({ x, y }): BoxTile => [x - first.x, y - first.y]);
+  const value = JSON.parse(JSON.stringify(api.state.draft ?? {})) as BoxSettings;
+  writeBoxTiles(api, dl, cellKey(first.x, first.y), { ...value, tiles: shape }, shape);
+}
 /** Extend the nearest touching physics box without resetting its motion options. */
 function paintBoxTile(api: ToolApi, dl: string, x: number, y: number): void {
   if (tileBoxAt(api.map, dl, x, y)) return;
@@ -80,8 +127,14 @@ function paintBoxTile(api: ToolApi, dl: string, x: number, y: number): void {
   const value = grown?.value ?? JSON.parse(JSON.stringify(api.state.draft ?? {})) as BoxSettings;
   const shape: BoxTile[] = grown ? [...boxTiles(value), [x - origin.x, y - origin.y]] : boxTiles(value);
   if (!fitsBox(shape)) return;
+  const added: BoxTile[] = grown ? [[x - origin.x, y - origin.y]] : shape;
+  writeBoxTiles(api, dl, key, grown ? { ...value, tiles: shape } : value, added);
+}
+
+/** Clear the cells covered by a new part of a box, then store the whole body in one edit. */
+function writeBoxTiles(api: ToolApi, dl: string, key: string, value: BoxSettings, added: BoxTile[]): void {
+  const origin = parseKey(key);
   const layerId = dl.indexOf('@') < 0 ? 'main' : dl.slice(dl.indexOf('@') + 1);
-  const added = grown ? [[x - origin.x, y - origin.y]] : shape;
   for (const [tx, ty] of added) {
     if (tileBoxAt(api.map, dl, origin.x + tx, origin.y + ty)) return;
   }
@@ -90,12 +143,14 @@ function paintBoxTile(api: ToolApi, dl: string, x: number, y: number): void {
     for (const c of CONTENT) {
       if (c.layer === COURSE || c.layer === PHYSICS_BOXES || !c.exclusive) continue;
       const other = dataLayer(c.layer, layerId);
-      if (api.map.has(other, cell)) api.edit(other, cell, undefined);
+      if (api.map.has(other, cell)) {
+        api.edit(other, cell, undefined);
+        if (c.layer === NATIVE_OBJECTS) c.cleanup?.(api.map, (l, k, v) => api.edit(l, k, v));
+      }
     }
   }
-  api.edit(dl, key, grown ? { ...value, tiles: shape } : value);
+  api.edit(dl, key, value);
 }
-
 /** Painting a tile of the moving platform: onto a mover touching this cell it grows its shape; far from one it places a fresh mover. */
 function paintMoverTile(api: ToolApi, dl: string, x: number, y: number): void {
   const fresh = JSON.parse(JSON.stringify(api.state.draft ?? null)) as Mover | null;

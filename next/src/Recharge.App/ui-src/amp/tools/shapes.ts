@@ -1,6 +1,6 @@
 /** Shape tools: straight line, rectangle frame, and ellipse (outline or filled). Each drags a rubber band, then stamps the brush. Shift erases. */
 import { highlightCells } from '../render.js';
-import { clearCell, ellipse, line, putCell, rectOutline } from './cells.js';
+import { clearCell, ellipse, line, putCells, rectOutline } from './cells.js';
 import type { Cell } from '../core/types.js';
 import type { Tool } from './types.js';
 
@@ -16,7 +16,9 @@ function shapeTool(id: string, hotkey: string, label: string, hint: string, cell
     up(api, p) {
       if (!from) return;
       api.beginStroke();
-      for (const c of cells(from, p.cell)) { if (p.shift) clearCell(api, c.x, c.y); else putCell(api, c.x, c.y); }
+      const shape = cells(from, p.cell);
+      if (p.shift) for (const c of shape) clearCell(api, c.x, c.y);
+      else putCells(api, shape);
       api.endStroke();
       from = to = null;
       api.redraw();

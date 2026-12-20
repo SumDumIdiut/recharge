@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Recharge.App.Amp;
 using Recharge.Core.Json;
@@ -14,6 +15,16 @@ namespace Recharge.App.Bridge
             registry.Register("amp.load", Load);
             registry.Register("amp.save", Save);
             registry.Register("amp.preview", Preview);
+            registry.Register("amp.nativeArt", NativeArt);
+        }
+
+        private static Task<JsonNode> NativeArt(JsonObject args)
+        {
+            string? game = GameFinder.Find();
+            if (game == null) return Task.FromResult<JsonNode>(JsonNull.Instance);
+            string path = Path.Combine(Path.GetDirectoryName(AmpService.MapsDir(game))!, "textures", "native-objects-v1.json");
+            if (!File.Exists(path) || new FileInfo(path).Length > AmpService.MaxBytes) return Task.FromResult<JsonNode>(JsonNull.Instance);
+            return Task.FromResult<JsonNode>(new JsonString(File.ReadAllText(path)));
         }
 
         private static Task<JsonNode> Load(JsonObject args)

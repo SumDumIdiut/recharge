@@ -7,6 +7,7 @@ import { eachLayer } from '../core/layers.js';
 import { VINE, parseVine, vineBoxes } from '../content/vines.js';
 import { SPIKES, parseSpike, spikeBox, spikeTurn } from '../content/spikes.js';
 import { TRIGGERS } from '../content/triggers.js';
+import { CAMERA_ZONES, NATIVE_OBJECTS, cameraZoneOf, endpoints, pairedEndpoint, type NativeObject } from '../content/nativeObjects.js';
 import { NODES } from '../nodes/content.js';
 import { nodeById } from '../nodes/registry.js';
 import { behaviorDef } from '../nodes/behaviors.js';
@@ -57,6 +58,22 @@ function applyEffect(z: SimZone, id: string, cx: number, cy: number, g: Getters)
 /** The trigger zones and node zones that act on the player, as sim boxes with pre-converted effects. */
 function buildZones(map: AmpMap): SimZone[] {
   const out: SimZone[] = [];
+  const links = endpoints(map);
+  for (const { id, data } of eachLayer(map, NATIVE_OBJECTS)) for (const [key, value] of data) {
+    const o = value as NativeObject, c = parseKey(key), cx = (c.x + 0.5) * CELL, cy = (c.y + 0.5) * CELL;
+    const box = { x: cx - CELL / 2, y: cy - CELL / 2, w: CELL, h: CELL };
+    if (o.kind === 'teleporter') {
+      const partner = pairedEndpoint(o, links);
+      if (!partner) continue;
+      const p = parseKey(partner.key);
+      const up = p.y !== c.y ? p.y > c.y : p.x !== c.x ? p.x > c.x : o.id! < partner.value.id!;
+      out.push({ box, nativeGroup: o.group, nativeTeleport: { id: o.id!, partner: partner.value.id!, requireDiscovery: partner.value.requireDiscovery === true, group: partner.value.group, up, dx: (p.x - c.x) * CELL, dy: (p.y - c.y) * CELL } });
+    } else out.push({ box, nativeGroup: o.group, nativeOrb: { id: id + ':' + key, dash: o.kind !== 'jump', jump: o.kind !== 'dash' } });
+  }
+  for (const { data } of eachLayer(map, CAMERA_ZONES)) for (const [key, value] of data) {
+    const z = cameraZoneOf(value), c = parseKey(key), cx = (c.x + 0.5) * CELL, cy = (c.y + 0.5) * CELL;
+    out.push({ box: { x: cx - z.width / 2, y: cy - z.height / 2, w: z.width, h: z.height }, nativeGroup: z.group, insideCamera: [cx + z.offsetX, cy + z.offsetY] });
+  }
   for (const course of courses(map)) {
     const gates = [...(course.start ? [{ cell: course.start, shape: START_BOX, lift: START_LIFT }] : []),
       ...course.resets.map(r => ({ cell: r.cell, shape: RESET_BOX, lift: RESET_LIFT }))];
@@ -183,6 +200,7 @@ export function buildWorld(map: AmpMap): World {
   const zones = buildZones(map);
   return {
     hazards, end, deathY, platforms, physicsBoxes, zones: zones.filter(z => !z.tradeSignal), zipMoversUnlocked: playerRulesOf(map).zipMovers !== false, upgrades: buildUpgrades(map, zones.filter(z => z.tradeSignal)),
+    nativeOrbsUnlocked: playerRulesOf(map).refreshers === true || (!map.raw?.player && zones.some(z => z.nativeOrb)), nativeTeleportersUnlocked: playerRulesOf(map).teleporters !== false, hiddenGroups: map.hiddenGroups,
     solidHits(x, y, w, h) {
       const x0 = Math.floor(x / CELL), x1 = Math.floor((x + w - 1e-6) / CELL), y0 = Math.floor(y / CELL), y1 = Math.floor((y + h - 1e-6) / CELL);
       for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (solidAt(map, cx, cy)) return true;

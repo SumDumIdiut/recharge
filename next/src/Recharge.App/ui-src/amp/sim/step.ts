@@ -52,6 +52,10 @@ export interface SimZone {
   insideSlow?: number;
   /** zoom: the camera-distance factor while inside (1 = normal, 2 = see twice as far). */
   insideZoom?: number;
+  insideCamera?: [number, number];
+  nativeGroup?: string;
+  nativeOrb?: { id: string; dash: boolean; jump: boolean };
+  nativeTeleport?: { id: string; partner: string; requireDiscovery: boolean; group?: string; up: boolean; dx: number; dy: number };
   /** message: text to show for `seconds` on entering. */
   enterMessage?: { text: string; seconds: number };
 }
@@ -60,6 +64,9 @@ export interface World {
   /** Moving platforms: solid, and they carry a player standing on them. */
   platforms?: Platform[];
   zipMoversUnlocked?: boolean;
+  nativeOrbsUnlocked?: boolean;
+  nativeTeleportersUnlocked?: boolean;
+  hiddenGroups?: string[];
   upgrades?: UpgradeWorld;
   /** Physics boxes at their starting positions. */
   physicsBoxes?: PhysicsBoxSpawn[];
@@ -113,6 +120,10 @@ export interface SimState {
   upgrades?: UpgradeState;
   /** The camera-distance factor the player is currently under (1 = normal), for the playtest camera. */
   zoom?: number;
+  cameraTarget?: [number, number];
+  orbReady?: Record<string, number>;
+  visitedTeleporters?: string[];
+  teleportHeld?: boolean;
   /** An on-screen message and the frame it clears at (for the playtest HUD). */
   msg?: string; msgUntil?: number;
 }
@@ -555,6 +566,33 @@ export function step(s: SimState, input: number, world: World, P: Physics = BASE
     if (windX || windY) { n.vx += windX; n.vy += windY; }
   }
   if (n.msgUntil !== undefined && n.f >= n.msgUntil) { n.msg = undefined; n.msgUntil = undefined; }
+  // The editor previews the native devices' interactions; Test in Game uses
+  // the original Unity scripts, including orb animations and time stop.
+  const nativeGroupVisible = (g?: string) => !g || (s.upgrades?.groups[g] ?? !world.hiddenGroups?.includes(g));
+  n.cameraTarget = undefined;
+  n.teleportHeld = up || down;
+  let teleported = false;
+  for (const z of zones) {
+    if (!z.nativeOrb && !z.nativeTeleport && !z.insideCamera) continue;
+    if (!nativeGroupVisible(z.nativeGroup) || !overlaps(playerBox(n, P0), z.box)) continue;
+    if (z.insideCamera) n.cameraTarget = z.insideCamera;
+    const orb = z.nativeOrb;
+    if (orb && (s.upgrades?.unlocks.refreshers ?? world.nativeOrbsUnlocked) && (n.orbReady?.[orb.id] ?? 0) <= n.f) {
+      const dash = orb.dash && n.airDashes < maxAirDashes, jump = orb.jump && n.airJumps < maxAirJumps;
+      if (dash || jump) {
+        if (dash) { n.airDashes = maxAirDashes; n.dashCooldown = 0; }
+        if (jump) n.airJumps = maxAirJumps;
+        n.wallJumps = P.wallJumps;
+        n.orbReady = { ...n.orbReady, [orb.id]: n.f + 120 };
+      }
+    }
+    const tp = z.nativeTeleport;
+    if (!tp || !(s.upgrades?.unlocks.teleporters ?? world.nativeTeleportersUnlocked)) continue;
+    if (!n.visitedTeleporters?.includes(tp.id)) n.visitedTeleporters = [...(n.visitedTeleporters ?? []), tp.id];
+    if (!teleported && !s.teleportHeld && (tp.up ? up : down) && nativeGroupVisible(tp.group) && (!tp.requireDiscovery || n.visitedTeleporters.includes(tp.partner))) {
+      n.x += tp.dx; n.y += tp.dy; teleported = true;
+    }
+  }
   if (world.upgrades && !n.dead) stepUpgrades(s, n, startBox, box, world.upgrades, P0);
   n.zin = inside;
   return n;

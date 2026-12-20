@@ -6,6 +6,7 @@ import { toast } from '../components/toast.js';
 import { modal } from '../components/modal.js';
 import { updateStatus } from '../settings/api.js';
 import { loadAtlas } from '../amp/atlas.js';
+import { loadNativeArt } from '../amp/native-art.js';
 import { AmpEditor } from '../amp/editor.js';
 import { demoMap } from '../amp/demo.js';
 import { emptyMap, fromMapJson, toMapJson } from '../amp/model.js';
@@ -177,6 +178,7 @@ export const ampPage: PageModule = {
         const testName = nameInput.value.trim() || mapId;
         status.textContent = hotSwap ? 'Reloading the map…' : 'Starting map test…';
         await call(hotSwap ? 'game.hotSwapMap' : 'game.testMap', { folder: mapId });
+        void loadNativeArt();
         status.textContent = dirty ? 'Unsaved changes' : 'Testing ' + mapId;
         toast('Loaded ' + testName + ' in IGTAP.', 'success');
       } catch (error) {

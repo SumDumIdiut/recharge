@@ -1,5 +1,6 @@
 /** The editor's panels: tool palette, brush picker with real tile thumbnails, status bar, map rules. DOM only; they read and drive an AmpEditor. */
 import type { Atlas } from '../atlas.js';
+import { drawNativeThumb, onNativeArtLoaded } from '../native-art.js';
 import { PAINTABLE, contentById } from '../content/index.js';
 import { cycleSeconds, drawMoverBody, initialSeconds, norm as normMover, offsetAlong, progressAt, routePoints, tileBounds, type Mover } from '../content/mover.js';
 import type { Brush, OptionCtx, OptionDef } from '../content/types.js';
@@ -94,6 +95,17 @@ export function thumbCanvas(atlas: Atlas, brush: Brush, size = 40): HTMLCanvasEl
     }
   } else if (t.tile) {
     atlas.draw(ctx, t.tile, 0, 0, size, { matrix: t.matrix ? ([...t.matrix] as [number, number, number, number]) : undefined });
+  } else if (t.native) {
+    const draw = (): boolean => {
+      ctx.fillStyle = '#1b1d20'; ctx.fillRect(0, 0, size, size);
+      if (drawNativeThumb(ctx, t.native!, size)) return true;
+      ctx.fillStyle = t.color || '#f9ffe4';
+      ctx.font = '700 ' + Math.round(size * 0.6) + 'px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(t.glyph || '', size / 2, size / 2 + 1);
+      return false;
+    };
+    if (!draw()) { const off = onNativeArtLoaded(() => { if (draw()) off(); }); }
   } else if (t.sprite) {
     const dim = atlas.size(t.sprite);
     if (dim) { const k = Math.min(size / dim[0], size / dim[1]); atlas.stretch(ctx, t.sprite, (size - dim[0] * k) / 2, (size - dim[1] * k) / 2, dim[0] * k, dim[1] * k); }

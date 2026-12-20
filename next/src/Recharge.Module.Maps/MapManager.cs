@@ -64,6 +64,7 @@ internal class MapManager : MonoBehaviour
     private void ScanScene()
     {
         RealAssetPalette.ScanCurrentScene();
+        if (SceneManager.GetActiveScene().name == "Overworld") MapNativeArt.Export();
         if (RealAssetPalette.Get<SpringScript>() != null) StartCoroutine(RealAssetPalette.CaptureSpringAnimation());
     }
 

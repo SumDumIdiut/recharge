@@ -189,7 +189,10 @@ public static string StartMarker(JObject player) => "v9 " + player.ToString(Form
         foreach (var group in def?.Groups ?? new List<MapGroup>())
             foreach (var obj in group.Objects ?? new List<JObject>())
             {
-                if (obj["type"]?.Value<string>() != "clone") continue;
+                var type = obj["type"]?.Value<string>();
+                if (type == "nativeOrb") refreshers = true;
+                if (type == "nativeTeleporter") teleporters = true;
+                if (type != "clone") continue;
                 var path = obj["path"]?.Value<string>() ?? "";
                 if (obj["zip"] != null || path.Contains("ZipMover")) zips = true;
                 if (path.Contains("Resetter")) refreshers = true;

@@ -1,5 +1,5 @@
 import { highlightCells } from '../render.js';
-import { clearCell, putCell, rect } from './cells.js';
+import { clearCell, putCells, rect } from './cells.js';
 import type { Cell } from '../core/types.js';
 import type { Tool } from './types.js';
 
@@ -13,7 +13,9 @@ export const rectangle: Tool = {
   up(api, p) {
     if (!from) return;
     api.beginStroke();
-    for (const c of rect(from, p.cell)) { if (p.shift) clearCell(api, c.x, c.y); else putCell(api, c.x, c.y); }
+    const shape = rect(from, p.cell);
+    if (p.shift) for (const c of shape) clearCell(api, c.x, c.y);
+    else putCells(api, shape);
     api.endStroke();
     from = to = null;
     api.redraw();
