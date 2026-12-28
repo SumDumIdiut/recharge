@@ -200,7 +200,8 @@ fn main() -> ExitCode {
     }
 
     let Some(cur) = st.current.clone() else {
-        return fatal("Recharge is not installed yet and the update server could not be reached. Check your connection and try again.");
+        let why = update::last_fetch_error().unwrap_or_else(|| "Check your connection and try again.".into());
+        return fatal(&format!("Recharge is not installed yet and the update server could not be reached.\n\n{why}"));
     };
     if st.pending.is_some() {
         // Fresh swap: refresh start-menu / uninstall entries (icon and version may have changed).

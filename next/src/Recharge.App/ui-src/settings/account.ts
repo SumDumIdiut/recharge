@@ -26,10 +26,10 @@ export function accountSection(): Section {
   };
   paint();
   const off = onSession(paint);
-  const desktop = switchControl('Desktop notifications for messages', desktopNotifyEnabled(), (on) => { setDesktopNotify(on); setSwitch(desktop, on); });
+  const desktop = switchControl('Desktop notifications', desktopNotifyEnabled(), (on) => { setDesktopNotify(on); setSwitch(desktop, on); });
   return {
     node: panel({ title: 'Account', icon: 'user' }, row('Account', 'Your Recharge hub account.', who), links,
-      row('Desktop notifications for messages', 'Also show a system notification for new messages while Recharge is in the background.', desktop)),
+      row('Desktop notifications', 'Also show a system notification for new messages and hub alerts (like a mod waiting for review) while Recharge is in the background.', desktop)),
     dispose: off,
   };
 }

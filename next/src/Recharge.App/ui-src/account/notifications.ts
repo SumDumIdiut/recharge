@@ -8,6 +8,8 @@ import { go } from '../navigation.js';
 import { messagesRoute } from '../social/model.js';
 import { onMessageAlerts, clearAlertsFor, clearAllAlerts, type MsgAlert } from '../social/messageAlerts.js';
 import { currentUser, onSession } from './session.js';
+import { toast } from '../components/toast.js';
+import { notifyDesktop } from '../social/desktopNotify.js';
 
 export interface HubNotification {
   id: number;
@@ -54,6 +56,11 @@ export function notificationRoute(n: Pick<HubNotification, 'type' | 'kind' | 'ta
 
 const POLL_MS = 60_000;
 
+/** The unread notifications newer than `seenMax` (the highest id already shown), oldest first, at most `limit`. */
+export function freshNotifications(items: HubNotification[], seenMax: number, limit = 3): HubNotification[] {
+  return items.filter((n) => !n.read && n.id > seenMax).sort((a, b) => a.id - b.id).slice(-limit);
+}
+
 /** Wires the bell button: a count badge, a list that opens under it, and a refresh every minute while signed in. */
 export function initBell(bell: HTMLElement): void {
   const badge = h('span', { className: 'bell-badge', hidden: true });
@@ -62,6 +69,9 @@ export function initBell(bell: HTMLElement): void {
   let alerts: MsgAlert[] = [];   // live message alerts (new DMs/group messages), newest first
   let panel: HTMLElement | null = null;
   let timer = 0;
+  // The highest notification id already on screen; -1 until the first load for this account (which never pops up).
+  let seenMax = -1;
+  let seenUser = '';
 
   function paintBadge(): void {
     const text = badgeText(state.unread + alerts.length);
@@ -79,6 +89,20 @@ export function initBell(bell: HTMLElement): void {
     }
     paintBadge();
     paintPanel();
+    announce();
+  }
+
+  /** New notifications pop up (in the app, and as a system notification while Recharge is in the background, if turned on), so a mod waiting for review is seen at once instead of only as a number on the bell. */
+  function announce(): void {
+    const me = currentUser()?.username || '';
+    const top = state.items.reduce((m, n) => Math.max(m, n.id), 0);
+    if (me !== seenUser || seenMax < 0) { seenUser = me; seenMax = top; return; }
+    for (const n of freshNotifications(state.items, seenMax)) {
+      const route = notificationRoute(n);
+      toast(n.title, 'info', route ? () => { void markRead([n.id]); go(route); } : undefined);
+      notifyDesktop(n.title, n.body);
+    }
+    seenMax = Math.max(seenMax, top);
   }
 
   async function markRead(ids?: number[]): Promise<void> {
@@ -150,7 +174,8 @@ export function initBell(bell: HTMLElement): void {
 
   onMessageAlerts((_n, list) => { alerts = list; paintBadge(); paintPanel(); });
   onSession(() => { void refresh(); });
-  timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void refresh(); }, POLL_MS);
+  // Keeps checking while Recharge is minimised or behind other windows, so the system notification can tell you.
+  timer = window.setInterval(() => { void refresh(); }, POLL_MS);
   void timer;
   void refresh();
 }

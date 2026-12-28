@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -41,8 +41,44 @@ const CONNECT_SECS: u64 = 10;
 const MANIFEST_SECS: u64 = 30;
 const BACKOFF_SECS: [u64; 2] = [1, 3];
 
+/// Set once a proxy from the environment (ALL_PROXY / HTTPS_PROXY / HTTP_PROXY) has failed and a direct connection worked
+/// instead: every agent built afterwards in this run connects directly. Browsers ignore those variables, so a leftover one
+/// from an uninstalled VPN or proxy tool breaks only the launcher ("works in the browser, launcher can't reach the server").
+static DIRECT: AtomicBool = AtomicBool::new(false);
+
+/// The proxy ureq would pick up from the environment, for the log, with any user:password@ removed.
+pub fn env_proxy_label() -> Option<String> {
+    for k in ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+        if let Ok(v) = std::env::var(k) {
+            let v = v.trim();
+            if v.is_empty() {
+                continue;
+            }
+            return Some(format!("{k}={}", strip_userinfo(v)));
+        }
+    }
+    None
+}
+
+fn strip_userinfo(url: &str) -> String {
+    let (scheme, rest) = match url.find("://") {
+        Some(i) => (&url[..i + 3], &url[i + 3..]),
+        None => ("", url),
+    };
+    let host_end = rest.find('/').unwrap_or(rest.len());
+    match rest[..host_end].rfind('@') {
+        Some(at) => format!("{scheme}***@{}", &rest[at + 1..]),
+        None => url.to_string(),
+    }
+}
+
+fn base_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    let b = ureq::Agent::config_builder();
+    if DIRECT.load(Ordering::Relaxed) { b.proxy(None) } else { b }
+}
+
 fn agent(secs: u64) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    base_config()
         .timeout_global(Some(Duration::from_secs(secs)))
         .build()
         .into()
@@ -50,7 +86,7 @@ fn agent(secs: u64) -> ureq::Agent {
 
 /// Agent for small metadata fetches: separate connect timeout, HTTP statuses returned (not turned into errors) so the body can be inspected.
 fn meta_agent(secs: u64) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    base_config()
         .timeout_connect(Some(Duration::from_secs(CONNECT_SECS)))
         .timeout_global(Some(Duration::from_secs(secs)))
         .http_status_as_error(false)
@@ -72,6 +108,12 @@ pub enum NetFail {
 const MSG_OFFLINE: &str = "The update server is offline right now (not a problem with your connection). Try again later.";
 const MSG_TIMEOUT: &str = "The update server didn't answer in time. Check your connection and try again.";
 const MSG_CONNECT: &str = "Couldn't reach the update server. Check your connection.";
+const MSG_INTERCEPTED: &str = "Something on this PC or network answered instead of the update server (a proxy, VPN or filtering software). Try another network such as a phone hotspot, or allow recharge-launcher.exe through it.";
+
+/// The TLS layer got bytes that are not TLS at all: something other than the server answered on port 443.
+fn intercepted(detail: &str) -> bool {
+    detail.contains("InvalidContentType") || detail.contains("corrupt message")
+}
 
 fn is_server_down(f: &NetFail) -> bool {
     match f {
@@ -124,7 +166,7 @@ fn get_once(agent: &ureq::Agent, url: &str) -> Result<String, (NetFail, String)>
 
 /// GET with `attempts` tries (backoff 1 s, 3 s) for retryable failures. The error string is the friendly message when there is one; the technical detail goes to the log.
 fn get_text_retry(url: &str, secs: u64, attempts: usize) -> Result<String, String> {
-    let agent = meta_agent(secs);
+    let mut agent = meta_agent(secs);
     let mut n = 0;
     loop {
         match get_once(&agent, url) {
@@ -132,9 +174,31 @@ fn get_text_retry(url: &str, secs: u64, attempts: usize) -> Result<String, Strin
             Err((fail, detail)) => {
                 n += 1;
                 log!("fetch attempt {n}/{attempts} failed: {detail}");
+                // A proxy from the environment is in the way: try once more without it (not counted as an attempt).
+                if matches!(fail, NetFail::Connect | NetFail::Timeout | NetFail::Other) && !DIRECT.load(Ordering::Relaxed) {
+                    if let Some(p) = env_proxy_label() {
+                        log!("retrying without the environment proxy ({p})");
+                        DIRECT.store(true, Ordering::Relaxed);
+                        agent = meta_agent(secs);
+                        match get_once(&agent, url) {
+                            Ok(t) => {
+                                log!("direct connection works: ignoring {p} for this run");
+                                return Ok(t);
+                            }
+                            Err((_, d2)) => {
+                                log!("direct attempt failed too: {d2}");
+                                DIRECT.store(false, Ordering::Relaxed);
+                                agent = meta_agent(secs);
+                            }
+                        }
+                    }
+                }
                 if n < attempts && should_retry(&fail) {
                     std::thread::sleep(Duration::from_secs(BACKOFF_SECS[(n - 1).min(BACKOFF_SECS.len() - 1)]));
                     continue;
+                }
+                if intercepted(&detail) {
+                    return Err(MSG_INTERCEPTED.into());
                 }
                 return Err(friendly_message(&fail).map(String::from).unwrap_or(detail));
             }
@@ -161,7 +225,17 @@ pub fn pick_newest(own: Result<Manifest, String>, other: Result<Manifest, String
     }
 }
 
+/// Why the manifest could not be fetched this run (the friendly text), for the "not installed yet" dialog.
+static LAST_FETCH_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn last_fetch_error() -> Option<String> {
+    LAST_FETCH_ERROR.lock().ok().and_then(|g| g.clone())
+}
+
 pub fn fetch_manifest(ctx: &Ctx) -> Result<Manifest, String> {
+    if let Some(p) = env_proxy_label() {
+        log!("environment proxy: {p}");
+    }
     if ctx.channel != "beta" {
         return fetch_channel_manifest(ctx, &ctx.channel);
     }
@@ -197,6 +271,9 @@ pub fn prepare(ctx: &Ctx, st: &mut State) -> Result<bool, String> {
         Ok(m) => m,
         Err(e) => {
             log!("manifest unavailable, launching installed version: {e}");
+            if let Ok(mut g) = LAST_FETCH_ERROR.lock() {
+                *g = Some(e.clone());
+            }
             return Ok(false);
         }
     };
@@ -659,7 +736,20 @@ pub fn set_exec(_: &Path) {}
 
 #[cfg(test)]
 mod tests {
-    use super::{friendly_message, should_retry, NetFail};
+    use super::{friendly_message, intercepted, should_retry, strip_userinfo, NetFail};
+
+    #[test]
+    fn proxy_label_hides_credentials() {
+        assert_eq!(strip_userinfo("http://user:pw@10.0.0.1:8080"), "http://***@10.0.0.1:8080");
+        assert_eq!(strip_userinfo("http://10.0.0.1:8080/x@y"), "http://10.0.0.1:8080/x@y");
+        assert_eq!(strip_userinfo("proxy.local:3128"), "proxy.local:3128");
+    }
+
+    #[test]
+    fn non_tls_reply_is_recognised() {
+        assert!(intercepted("GET https://x/manifest.json: io: received corrupt message of type InvalidContentType"));
+        assert!(!intercepted("GET https://x: timeout"));
+    }
 
     #[test]
     fn friendly_messages() {
