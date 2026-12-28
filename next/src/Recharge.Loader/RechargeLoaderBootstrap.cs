@@ -53,6 +53,7 @@ public static class RechargeLoaderBootstrap
 
         _events = new EventBus();
         _ticker = RechargeTicker.Create();
+        AudioRouter.Create();
         SceneManager.sceneLoaded += (scene, mode) =>
         {
             _playerSpawnFiredThisScene = false; // a fresh scene may have a fresh Player to detect

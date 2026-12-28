@@ -107,6 +107,7 @@ internal static class MapMedia
         oldField.SetValue(player, current);
         player.currentTrackId = MusicPlayer.AUDIO_ID.none;
         old.outputAudioMixerGroup = current.outputAudioMixerGroup;
+        if (old.outputAudioMixerGroup == null) Recharge.ModApi.GameAudio.RouteMusic(old);
         old.clip = clip;
         old.loop = true;
         if (clip != null) old.Play(); else old.Stop();

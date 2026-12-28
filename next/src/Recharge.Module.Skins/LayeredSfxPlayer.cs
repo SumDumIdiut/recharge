@@ -40,6 +40,7 @@ namespace Recharge.Module.Skins
             source.pitch = pitch;
             source.volume = volume;
             source.spatialBlend = 0f;
+            Recharge.ModApi.GameAudio.RouteSfx(source);
             source.Play();
             Object.Destroy(go, clip.length / Mathf.Max(0.01f, pitch) + 0.1f);
         }

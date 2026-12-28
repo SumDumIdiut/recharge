@@ -185,7 +185,7 @@ internal static class NodeBehaviors
         if (clip == null) return;
         var go = new GameObject("MapSfx");
         var src = go.AddComponent<AudioSource>();
-        src.clip = clip; src.volume = Mathf.Clamp01(volume); src.spatialBlend = 0f; src.Play();
+        src.clip = clip; src.volume = Mathf.Clamp01(volume); src.spatialBlend = 0f; Recharge.ModApi.GameAudio.RouteSfx(src); src.Play();
         Object.Destroy(go, clip.length + 0.2f);
     }
 }

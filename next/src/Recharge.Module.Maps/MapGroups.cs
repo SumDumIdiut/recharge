@@ -150,6 +150,7 @@ internal class MapGroupTrigger : MonoBehaviour
         src.clip = clip;
         src.volume = Mathf.Clamp01(Volume);
         src.spatialBlend = 0f;
+        Recharge.ModApi.GameAudio.RouteSfx(src);
         src.Play();
         Object.Destroy(go, clip.length + 0.2f);
     }
