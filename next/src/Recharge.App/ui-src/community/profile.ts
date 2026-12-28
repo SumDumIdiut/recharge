@@ -59,6 +59,8 @@ export function profileView(username: string, onChanged: () => void): View {
       actions = friendActions(profile.author.username);
       // Admins can promote/demote moderators (admins are always moderators; the button is hidden on admin targets).
       if (me.admin && !profile.admin) actions.appendChild(moderatorToggle(profile.author.username, profile.moderator, load));
+      // ...and assign mod reviewers, who approve or reject new mods, mod updates and GitHub releases.
+      if (me.admin && !profile.admin) actions.appendChild(reviewerToggle(profile.author.username, profile.reviewer, load));
     }
     const page = renderProfile({
       hub: profile, ext, restricted: !!(social && social.restricted),
@@ -79,6 +81,20 @@ function moderatorToggle(username: string, isMod: boolean, reload: () => void): 
       btn.setAttribute('disabled', 'true');
       hubJson('PUT', '/api/users/' + encodeURIComponent(username) + '/moderator', { moderator: !isMod })
         .then(() => { toast(isMod ? username + ' is no longer a moderator' : username + ' is now a moderator', 'success'); reload(); },
+          (e) => { btn.removeAttribute('disabled'); toast(describeError(e), 'error'); });
+    },
+  });
+  return btn;
+}
+
+/** Admin-only: grant or revoke the mod reviewer role, then reload the profile so the badge and button update. */
+function reviewerToggle(username: string, isReviewer: boolean, reload: () => void): HTMLElement {
+  const btn = button(isReviewer ? 'Remove mod reviewer' : 'Make mod reviewer', {
+    kind: 'secondary', icon: 'shield',
+    onClick: () => {
+      btn.setAttribute('disabled', 'true');
+      hubJson('PUT', '/api/users/' + encodeURIComponent(username) + '/reviewer', { reviewer: !isReviewer })
+        .then(() => { toast(isReviewer ? username + ' can no longer review mods' : username + ' can now approve mods and releases', 'success'); reload(); },
           (e) => { btn.removeAttribute('disabled'); toast(describeError(e), 'error'); });
     },
   });

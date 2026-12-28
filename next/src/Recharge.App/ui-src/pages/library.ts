@@ -111,7 +111,7 @@ export function readState(route: ParsedRoute, fallback: State): State {
   const show = route.query.show || (rawKind === 'playlists' ? 'playlists' : base.show);
   return {
     kind,
-    view: GROUPS[kind].views.length === 1 ? GROUPS[kind].views[0] : view,
+    view: view === 'uploads' ? 'uploads' : GROUPS[kind].views.length === 1 ? GROUPS[kind].views[0] : view,
     show: (GROUPS[kind].kinds as string[]).includes(show) ? (show as Kind) : 'all',
     sort: (SORTS as string[]).includes(sort) ? (sort as Sort) : 'new',
     q: route.isPanel ? base.q : route.query.q || '',

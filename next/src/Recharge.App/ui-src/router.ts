@@ -225,6 +225,9 @@ export function parseRoute(hash: string): ParsedRoute {
   if (first === 'uploads' && segments.length === 1) {
     return { ...base, name: 'uploads', page: 'uploads', sidebar: 'library' };
   }
+  if (first === 'review' && segments.length === 1) {
+    return { ...base, name: 'review', page: 'review', sidebar: 'library' };
+  }
   if (first === 'settings') {
     if (segments.length === 1) {
       return {

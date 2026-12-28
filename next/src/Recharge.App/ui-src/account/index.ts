@@ -103,6 +103,8 @@ export function initAccountChip(chip: HTMLElement): void {
     menu.appendChild(h('a', { className: 'account-item', attrs: { href: profileRoute(me.username), role: 'menuitem' }, text: 'Profile', on: { click: () => closeMenu() } }));
     // "Your uploads" opens its own page — just your hub uploads, nothing else.
     menu.appendChild(h('a', { className: 'account-item', attrs: { href: buildRoute('/uploads'), role: 'menuitem' }, text: 'Your uploads', on: { click: () => closeMenu() } }));
+    // Admins and mod reviewers get the review queue: new mods, new builds and GitHub releases waiting for a decision.
+    if (me.reviewer) menu.appendChild(h('a', { className: 'account-item', attrs: { href: buildRoute('/review'), role: 'menuitem' }, text: 'Review mods', on: { click: () => closeMenu() } }));
     menu.appendChild(h('button', {
       className: 'account-item', attrs: { type: 'button', role: 'menuitem' }, text: 'Log out',
       on: { click: () => { closeMenu(); signOut().then(() => toast('Logged out.', 'info'), (e) => toast(describeError(e), 'error')); } },

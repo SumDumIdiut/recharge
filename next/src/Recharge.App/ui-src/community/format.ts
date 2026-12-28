@@ -338,6 +338,7 @@ export interface Profile {
   author: Author;
   admin: boolean;
   moderator: boolean;
+  reviewer: boolean;
   bannerColor: string | null;
   bannerUrl: string | null;
   accentColor: string | null;
@@ -367,6 +368,7 @@ export function normalizeProfile(json: unknown): Profile | null {
     author: normalizeAuthor(r),
     admin: r.admin === true,
     moderator: r.moderator === true,
+    reviewer: r.reviewer === true,
     bannerColor: validHex(r.banner_color),
     bannerUrl: hubImagePath(r.banner_url),
     accentColor: validHex(r.accent_color),

@@ -8,7 +8,7 @@ import { kindPlaceholder, showSkinFrame } from '../components/itemCard.js';
 import { KIND_LABEL, type Kind } from '../lib/library.js';
 import { HubError, hubJson } from '../community/api.js';
 import { libraryKind, libraryRoute } from '../community/format.js';
-import { currentUser, onSession, sessionReady } from './session.js';
+import { canReview, currentUser, onSession, sessionReady } from './session.js';
 import { pendingReviewView } from './review.js';
 import { githubRepoUrl } from '../lib/sourceUrl.js';
 import { openAuthModal } from './index.js';
@@ -74,7 +74,7 @@ export function normalizeSubmissions(json: unknown): Submission[] {
   return rows;
 }
 
-/** What an upload's owner reads: mods wait for an admin's go-ahead before anyone else sees them. */
+/** What an upload's owner reads: mods wait for an admin's or mod reviewer's go-ahead before anyone else sees them. */
 export function statusLabel(status: string): string {
   return status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : status === 'pending' ? 'Waiting for review' : status || 'On the hub';
 }
@@ -232,8 +232,8 @@ export function uploadsView(): { element: HTMLElement; ready: Promise<void>; fil
     grid = null;
     if (!currentUser()) { root.replaceChildren(signInPrompt()); return; }
     root.replaceChildren(h('p', { className: 'dim', text: 'Loading your uploads...' }));
-    // Admins see what is waiting for them first; the section stays hidden when nothing is.
-    const reviewing = currentUser()?.admin === true;
+    // Admins and mod reviewers see what is waiting for them first; the section stays hidden when nothing is.
+    const reviewing = canReview();
     if (reviewing) void review.load();
     const lead: Node[] = reviewing ? [review.element] : [];
     try {

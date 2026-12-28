@@ -899,6 +899,7 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 .review-section { margin-bottom: 20px; }
 .review-list { display: grid; gap: 10px; }
 .review-row { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; }
+.review-row.is-focused { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
 .review-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .review-details { display: grid; gap: 2px; font-size: 13px; }
 .review-row .error, .review-section .error { color: var(--danger); }

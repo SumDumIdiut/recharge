@@ -1,4 +1,4 @@
-/** Library > Your uploads, for admins: the submissions waiting for review, with Approve / Reject. */
+/** Library > Your uploads, for admins and mod reviewers: the submissions waiting for review, with Approve / Reject. */
 import { h } from '../dom.js';
 import { describeError } from '../bridge.js';
 import { button } from '../components/button.js';
@@ -108,7 +108,7 @@ function askReason(name: string, onSend: (reason: string) => Promise<void>): voi
 }
 
 function row(item: PendingSubmission, refresh: () => void): HTMLElement {
-  const root = h('article', { className: 'review-row' });
+  const root = h('article', { className: 'review-row', attrs: { 'data-id': item.id } });
   const head = h('div', { className: 'review-head' });
   head.appendChild(h('strong', { className: 'review-name', text: item.name }));
   if (item.version) head.appendChild(h('span', { className: 'badge', text: 'v' + item.version }));
@@ -164,23 +164,53 @@ function row(item: PendingSubmission, refresh: () => void): HTMLElement {
   return root;
 }
 
-/** The "Pending review" section; empty (and hidden) when there is nothing waiting or the account is not an admin. */
-export function pendingReviewView(onChange: () => void = () => undefined): { element: HTMLElement; load(): Promise<void> } {
-  const root = h('section', { className: 'review-section', hidden: true });
+export interface ReviewViewOptions {
+  /** The full Mod review page: always shown, with a "nothing waiting" line and a clear message for accounts without the role. */
+  page?: boolean;
+  /** A submission to scroll to and highlight (the one a notification was about). */
+  focusId?: string;
+}
+
+/** The "Pending review" section. In Your uploads it is empty (and hidden) when there is nothing waiting or the account is not an admin or mod reviewer; as the Mod review page it always shows. */
+export function pendingReviewView(onChange: () => void = () => undefined, options: ReviewViewOptions = {}): { element: HTMLElement; load(): Promise<void> } {
+  const root = h('section', { className: 'review-section', hidden: !options.page });
+  let focusId = options.focusId || '';
   async function load(): Promise<void> {
     try {
       const items = normalizePending(await hubJson('GET', '/api/admin/submissions/pending'));
       root.replaceChildren();
-      root.hidden = items.length === 0;
-      if (items.length === 0) return;
+      if (items.length === 0) {
+        root.hidden = !options.page;
+        if (options.page) {
+          root.appendChild(h('p', { className: 'dim', text: focusId ? 'Nothing is waiting for review: that submission was already approved or rejected.' : 'Nothing is waiting for review.' }));
+        }
+        return;
+      }
+      root.hidden = false;
       root.appendChild(h('h3', { className: 'detail-h', text: 'Pending review (' + items.length + ')' }));
       const list = h('div', { className: 'review-list' });
       const refresh = (): void => { void load(); onChange(); };
       for (const item of items) list.appendChild(row(item, refresh));
       root.appendChild(list);
+      if (focusId) {
+        const target = list.querySelector<HTMLElement>('[data-id="' + CSS.escape(focusId) + '"]');
+        if (target) {
+          target.classList.add('is-focused');
+          requestAnimationFrame(() => target.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+        } else {
+          root.insertBefore(h('p', { className: 'dim', text: 'That submission was already approved or rejected.' }), list.previousSibling);
+        }
+        focusId = '';
+      }
     } catch (error) {
       root.replaceChildren();
-      root.hidden = !(error instanceof HubError && error.status !== 403 && error.status !== 401);
+      const noRole = error instanceof HubError && (error.status === 403 || error.status === 401);
+      if (options.page) {
+        root.hidden = false;
+        root.appendChild(h('p', { className: noRole ? 'dim' : 'error', text: noRole ? 'Only admins and mod reviewers can review mods.' : 'The review list could not be loaded (' + describeError(error) + ').' }));
+        return;
+      }
+      root.hidden = noRole || !(error instanceof HubError);
       if (!root.hidden) root.appendChild(h('p', { className: 'error', text: 'The review list could not be loaded (' + describeError(error) + ').' }));
     }
   }

@@ -242,6 +242,7 @@ export function renderProfile(d: ProfileData, o: PageOptions): HTMLElement {
   nameRow.appendChild(name);
   if (d.hub.admin) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Admin' }));
   else if (d.hub.moderator) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Moderator' }));
+  if (!d.hub.admin && d.hub.reviewer) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Mod reviewer' }));
   who.appendChild(nameRow);
   const sub: string[] = [];
   if (ext.content.pronouns) sub.push(ext.content.pronouns);

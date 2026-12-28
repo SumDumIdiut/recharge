@@ -47,8 +47,8 @@ export function badgeText(unread: number): string {
 
 /** Where a notification leads: a submission waiting for review opens the review list, anything about an item opens that item. */
 export function notificationRoute(n: Pick<HubNotification, 'type' | 'kind' | 'targetId'>): string | null {
-  if (n.type === 'mod-submission') return '#/library?kind=mods&view=uploads';
-  if (n.type === 'submission-rejected') return '#/library?kind=' + (n.kind || 'mods') + '&view=uploads';
+  if (n.type === 'mod-submission') return n.targetId ? '#/review?id=' + encodeURIComponent(n.targetId) : '#/review';
+  if (n.type === 'submission-rejected') return '#/uploads';
   return libraryRoute(n.kind, n.targetId);
 }
 
