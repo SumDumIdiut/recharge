@@ -56,11 +56,16 @@ export function profileView(username: string, onChanged: () => void): View {
     let actions: HTMLElement | null = null;
     if (isMe) actions = h('div', { className: 'profile-friend-actions' }, button('Edit profile', { kind: 'secondary', icon: 'sparkles', onClick: () => go('#/settings/profile') }));
     else if (me) {
-      actions = friendActions(profile.author.username);
-      // Admins can promote/demote moderators (admins are always moderators; the button is hidden on admin targets).
-      if (me.admin && !profile.admin) actions.appendChild(moderatorToggle(profile.author.username, profile.moderator, load));
-      // ...and assign mod reviewers, who approve or reject new mods, mod updates and GitHub releases.
-      if (me.admin && !profile.admin) actions.appendChild(reviewerToggle(profile.author.username, profile.reviewer, load));
+      // The friend buttons redraw themselves (their box is emptied when the friend lists arrive), so the admin
+      // buttons live in a box of their own beside them, or they would be wiped a moment after the page opens.
+      actions = h('div', { className: 'profile-friend-actions' }, friendActions(profile.author.username));
+      if (me.admin && !profile.admin) {
+        // Admins can promote/demote moderators (admins are always moderators; the buttons are hidden on admin targets)
+        // and assign mod reviewers, who approve or reject new mods, mod updates and GitHub releases.
+        actions.appendChild(h('div', { className: 'profile-friend-actions profile-staff-actions' },
+          moderatorToggle(profile.author.username, profile.moderator, load),
+          reviewerToggle(profile.author.username, profile.reviewer, load)));
+      }
     }
     const page = renderProfile({
       hub: profile, ext, restricted: !!(social && social.restricted),

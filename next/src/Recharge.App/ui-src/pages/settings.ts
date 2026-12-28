@@ -72,4 +72,7 @@ export const settingsPage: PageModule = {
     if (built && built.dispose) built.dispose();
     built = null;
   },
+  filter(query: string): void {
+    built?.filter?.(query);
+  },
 };

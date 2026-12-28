@@ -100,7 +100,8 @@ function buildView(): View {
     attrs: { type: 'search', placeholder: 'Search the notebook...', maxlength: '100', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search the notebook' },
   });
   const tree = h('div', { className: 'nb-tree' });
-  const side = h('aside', { className: 'nb-side' }, search, tree);
+  // Searching is done from the top bar (filter() below); `search` is kept off the page and just holds the current text.
+  const side = h('aside', { className: 'nb-side' }, tree);
   const article = h('article', { className: 'nb-article' });
   const backlinks = h('section', { className: 'nb-backlinks', hidden: true });
   const scroll = h('div', { className: 'nb-scroll' }, article, backlinks);

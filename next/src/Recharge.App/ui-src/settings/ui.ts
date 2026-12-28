@@ -62,4 +62,6 @@ export function sliderControl(value: number, onInput: (next: number) => void): H
 export interface Section {
   node: HTMLElement;
   dispose?: () => void;
+  /** The top bar's search, for sections that can search (the profile editor's options). */
+  filter?: (query: string) => void;
 }

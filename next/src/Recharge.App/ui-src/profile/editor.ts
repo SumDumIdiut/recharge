@@ -1,5 +1,6 @@
 /** The Settings, Profile tab: controls on the left, the live profile on the right. */
 import { h } from '../dom.js';
+import { setSearchText } from '../shell.js';
 import { icon } from '../icons.js';
 import { describeError } from '../bridge.js';
 import { button } from '../components/button.js';
@@ -26,6 +27,8 @@ const HISTORY_LIMIT = 100;
 
 /** Unsaved work survives leaving the tab (or Settings) and coming back, until the app closes. */
 let stash: { user: string; draft: string; undo: string[]; redo: string[] } | null = null;
+/** Set while the editor is open: searches its options (fed by the top bar's search). */
+let searchOptions: ((text: string) => void) | null = null;
 
 function signedOut(): Section {
   const box = h('div', { className: 'settings-links' },
@@ -49,7 +52,7 @@ export function profileSection(): Section {
     const now = currentUser()?.username ?? '';
     if (now !== who) { who = now; mount(); }
   });
-  return { node: holder, dispose: () => { off(); inner?.dispose?.(); } };
+  return { node: holder, dispose: () => { off(); inner?.dispose?.(); }, filter: (q) => inner?.filter?.(q) };
 }
 
 function profileEditor(): Section {
@@ -59,7 +62,7 @@ function profileEditor(): Section {
   let disposed = false;
   let teardown: (() => void) | null = null;
   void load();
-  return { node: root, dispose(): void { disposed = true; teardown?.(); } };
+  return { node: root, dispose(): void { disposed = true; teardown?.(); }, filter: (q) => searchOptions?.(q) };
 
   async function load(): Promise<void> {
     try {
@@ -164,12 +167,13 @@ function start(root: HTMLElement, username: string, hub: Profile, loaded: Ext, s
   const state = h('span', { className: 'pe-state' });
   const sizeNote = h('span', { className: 'pe-size dim' });
   const errorBox = h('p', { className: 'form-error pe-error', attrs: { role: 'alert' }, hidden: true });
-  const toolbar = h('div', { className: 'pe-toolbar' }, search, h('div', { className: 'pe-tools' }, undoBtn, redoBtn, resetBtn), h('div', { className: 'pe-tools pe-save' }, state, discardBtn, saveBtn));
+  // The options are searched from the top bar (see searchOptions); `search` stays off the page and holds the text.
+  const toolbar = h('div', { className: 'pe-toolbar' }, h('div', { className: 'pe-tools' }, undoBtn, redoBtn, resetBtn), h('div', { className: 'pe-tools pe-save' }, state, discardBtn, saveBtn));
 
   const nav = h('div', { className: 'pe-cats', attrs: { role: 'tablist', 'aria-label': 'Profile options' } });
   for (const cat of CATEGORIES) {
     const b = h('button', { className: 'pe-cat', attrs: { type: 'button', role: 'tab' }, dataset: { cat: cat.id } }, icon(cat.icon, 16), h('span', { text: cat.label }));
-    b.addEventListener('click', () => { activeCat = cat.id; search.value = ''; query = ''; rebuild(); });
+    b.addEventListener('click', () => { activeCat = cat.id; search.value = ''; query = ''; setSearchText(''); rebuild(); });
     nav.appendChild(b);
   }
   const body = h('div', { className: 'pe-body' });
@@ -261,7 +265,9 @@ function start(root: HTMLElement, username: string, hub: Profile, loaded: Ext, s
   /* ---------- search, keys, leaving ---------- */
 
   search.value = query;
+  setSearchText(query);
   search.addEventListener('input', () => { query = search.value.trim(); rebuild(); });
+  searchOptions = (text: string): void => { search.value = text; query = text.trim().slice(0, 60); rebuild(); };
 
   function onKey(event: KeyboardEvent): void {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
@@ -332,6 +338,7 @@ function start(root: HTMLElement, username: string, hub: Profile, loaded: Ext, s
   refresh();
 
   return () => {
+    searchOptions = null;
     live = false;
     cancelAnimationFrame(frame);
     document.removeEventListener('click', onLinkClick, true);

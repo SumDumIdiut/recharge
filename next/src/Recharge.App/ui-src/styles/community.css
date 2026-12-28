@@ -130,4 +130,5 @@
 .stat-n { font-size: 28px; color: var(--green); }
 .profile-upload .card-media { aspect-ratio: 16 / 9; }
 .badge-sub { color: var(--text-dim); }
-.profile-friend-actions { margin-left: auto; display: flex; gap: 8px; align-self: flex-end; }
+.profile-friend-actions { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-self: flex-end; }
+.profile-friend-actions .profile-friend-actions { margin-left: 0; }

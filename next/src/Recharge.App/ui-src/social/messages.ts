@@ -225,7 +225,7 @@ export function messagesView(initialUser?: string): View {
   const newBtn = button('New group', { kind: 'secondary', icon: 'plus', onClick: () => newGroup() });
   newBtn.classList.add('conv-new');
   const listItems = h('div', { className: 'conv-items' });
-  listHead.append(h('div', { className: 'conv-titlebar' }, h('h2', { className: 'conv-title', text: 'Messages' }), newBtn), searchBox);
+  listHead.append(h('div', { className: 'conv-titlebar' }, h('h2', { className: 'conv-title', text: 'Messages' }), newBtn));
   listBox.append(listHead, listItems);
 
   const banner = h('div', { className: 'msg-banner', attrs: { role: 'status' }, hidden: true }, 'Reconnecting... messages will send when you are back online.');
@@ -1281,6 +1281,12 @@ export function messagesView(initialUser?: string): View {
   return {
     element: root,
     ready,
+    // The top bar's search filters the conversation list.
+    filter(text: string): void {
+      searchBox.value = text;
+      query = text;
+      paintList();
+    },
     dispose(): void {
       disposed = true;
       setActiveConversation(null);
