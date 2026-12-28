@@ -72,6 +72,7 @@ export function initBell(bell: HTMLElement): void {
   // The highest notification id already on screen; -1 until the first load for this account (which never pops up).
   let seenMax = -1;
   let seenUser = '';
+  let refreshing = false;   // a manual Refresh is in flight
 
   function paintBadge(): void {
     const text = badgeText(state.unread + alerts.length);
@@ -80,16 +81,28 @@ export function initBell(bell: HTMLElement): void {
     bell.classList.toggle('has-unread', !!text);
   }
 
-  async function refresh(): Promise<void> {
-    if (!currentUser()) { state = { unread: 0, items: [] }; paintBadge(); paintPanel(); return; }
+  /** Reloads from the hub; false when the hub could not be reached (what is shown stays). */
+  async function refresh(): Promise<boolean> {
+    if (!currentUser()) { state = { unread: 0, items: [] }; paintBadge(); paintPanel(); return true; }
     try {
       state = normalizeNotifications(await hubJson('GET', '/api/me/notifications'));
     } catch {
-      return; // offline or the hub is down: keep what is shown
+      return false; // offline or the hub is down: keep what is shown
     }
     paintBadge();
     paintPanel();
     announce();
+    return true;
+  }
+
+  async function refreshNow(): Promise<void> {
+    if (refreshing) return;
+    refreshing = true;
+    paintPanel();
+    const ok = await refresh();
+    refreshing = false;
+    paintPanel();
+    if (!ok) toast('Could not reach the hub, so notifications were not refreshed.', 'error');
   }
 
   /** New notifications pop up (in the app, and as a system notification while Recharge is in the background, if turned on), so a mod waiting for review is seen at once instead of only as a number on the bell. */
@@ -130,11 +143,18 @@ export function initBell(bell: HTMLElement): void {
   function paintPanel(): void {
     if (!panel) return;
     panel.replaceChildren();
-    const head = h('div', { className: 'bell-head' }, h('strong', { text: 'Notifications' }));
+    const actions = h('span', { className: 'bell-actions' });
+    const head = h('div', { className: 'bell-head' }, h('strong', { text: 'Notifications' }), actions);
+    if (currentUser()) {
+      const again = h('button', { className: 'link-btn', text: refreshing ? 'Refreshing…' : 'Refresh', attrs: { type: 'button', title: 'Check for new notifications now' } }) as HTMLButtonElement;
+      again.disabled = refreshing;
+      again.addEventListener('click', () => { void refreshNow(); });
+      actions.appendChild(again);
+    }
     if (state.unread > 0 || alerts.length > 0) {
       const all = h('button', { className: 'link-btn', text: 'Mark all read', attrs: { type: 'button' } });
       all.addEventListener('click', () => { clearAllAlerts(); void markRead(); });
-      head.appendChild(all);
+      actions.appendChild(all);
     }
     panel.appendChild(head);
     if (!currentUser()) { panel.appendChild(h('p', { className: 'dim bell-empty', text: 'Sign in to see your notifications.' })); return; }

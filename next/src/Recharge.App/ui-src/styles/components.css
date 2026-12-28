@@ -909,6 +909,8 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 .bell-badge { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--magenta); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 .bell-panel { position: fixed; top: 54px; right: 70px; width: min(360px, calc(100vw - 24px)); max-height: 70vh; overflow-y: auto; z-index: 60; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.45); padding: 6px; }
 .bell-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; }
+.bell-actions { display: flex; gap: 12px; align-items: center; }
+.bell-actions .link-btn:disabled { opacity: .6; cursor: default; }
 .bell-empty { padding: 10px 8px; margin: 0; }
 .bell-item { display: grid; gap: 2px; width: 100%; text-align: left; background: none; border: 0; color: inherit; border-radius: 8px; padding: 8px; cursor: pointer; font: inherit; }
 .bell-item:hover { background: rgba(255,255,255,.06); }
