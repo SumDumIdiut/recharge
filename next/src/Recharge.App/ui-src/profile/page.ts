@@ -16,6 +16,9 @@ import { isExpired, type Ext, type ShowcaseItem } from './schema.js';
 import { EXCLUSIVE_THEMES, ownsStyle } from './exclusive.js';
 import { nameStyle } from '../lib/library.js';
 
+/** Hand-given name tags, shown beside the name on a profile (exact, case-sensitive usernames, like the hub's admin list). */
+const NAME_TAGS: Record<string, string> = { Flipped: 'John' };
+
 export interface ProfileData {
   hub: Profile;
   ext: Ext;
@@ -243,6 +246,8 @@ export function renderProfile(d: ProfileData, o: PageOptions): HTMLElement {
   if (d.hub.admin) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Admin' }));
   else if (d.hub.moderator) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Moderator' }));
   if (!d.hub.admin && d.hub.reviewer) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Mod reviewer' }));
+  const nameTag = NAME_TAGS[author.username];
+  if (nameTag) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: nameTag }));
   who.appendChild(nameRow);
   const sub: string[] = [];
   if (ext.content.pronouns) sub.push(ext.content.pronouns);
