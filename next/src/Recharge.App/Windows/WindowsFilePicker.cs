@@ -9,7 +9,6 @@ using Recharge.App.Settings;
 namespace Recharge.App.Windows
 {
     /// <summary>The common "Open" dialog (GetOpenFileNameW) for the Windows shell, behind the same FilePicker front as the GTK one.</summary>
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal static class WindowsFilePicker
     {
         private const uint OFN_ALLOWMULTISELECT = 0x200, OFN_EXPLORER = 0x80000, OFN_FILEMUSTEXIST = 0x1000, OFN_PATHMUSTEXIST = 0x800, OFN_NOCHANGEDIR = 0x8;
@@ -68,6 +67,29 @@ namespace Recharge.App.Windows
             return list.ToArray();
         }
 
+        /// <summary>
+        /// The chosen paths from the dialog's buffer. A single pick is "C:\dir\file.zip\0" and nothing after it is written, so
+        /// only the first string counts; reading on used to pick up leftover memory (a stray "&gt;") as a second file and join
+        /// it on as "file.zip\&gt;", which the upload then reported as "The file was not found: &gt;". A multi-select buffer is
+        /// "dir\0a\0b\0\0", read up to the empty string.
+        /// </summary>
+        internal static string[] ReadBuffer(string buffer, bool multiple)
+        {
+            var parts = new List<string>();
+            int offset = 0;
+            while (offset < buffer.Length)
+            {
+                int end = buffer.IndexOf('\0', offset);
+                if (end < 0) end = buffer.Length;
+                if (end == offset) break;
+                parts.Add(buffer.Substring(offset, end - offset));
+                if (!multiple) break;
+                offset = end + 1;
+            }
+            return ParseResult(parts.ToArray());
+        }
+
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         public static Task<string[]> PickAsync(string title, IReadOnlyList<PickFilter> filters, bool multiple)
         {
             var done = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -76,7 +98,7 @@ namespace Recharge.App.Windows
                 IntPtr buffer = Marshal.AllocHGlobal(BufferChars * 2);
                 try
                 {
-                    Marshal.WriteInt16(buffer, 0);
+                    Marshal.Copy(new byte[BufferChars * 2], 0, buffer, BufferChars * 2); // all zeros, so nothing stale is read back
                     var ofn = new OPENFILENAME
                     {
                         lStructSize = Marshal.SizeOf<OPENFILENAME>(),
@@ -88,16 +110,7 @@ namespace Recharge.App.Windows
                         Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | (multiple ? OFN_ALLOWMULTISELECT : 0),
                     };
                     if (!GetOpenFileNameW(ref ofn)) { done.TrySetResult(Array.Empty<string>()); return; }
-                    var parts = new List<string>();
-                    int offset = 0;
-                    while (offset < BufferChars)
-                    {
-                        string? part = Marshal.PtrToStringUni(buffer + offset * 2);
-                        if (string.IsNullOrEmpty(part)) break;
-                        parts.Add(part);
-                        offset += part.Length + 1;
-                    }
-                    done.TrySetResult(ParseResult(parts.ToArray()));
+                    done.TrySetResult(ReadBuffer(Marshal.PtrToStringUni(buffer, BufferChars), multiple));
                 }
                 catch (Exception e) { done.TrySetException(e); }
                 finally { Marshal.FreeHGlobal(buffer); }

@@ -112,18 +112,32 @@ namespace Recharge.App.Library
 
         public static void ExtractSafely(ZipArchive zip, string root) => FolderStore.ExtractSafely(zip, root);
 
-        /// <summary>The folder inside the extracted package that holds map.json. Normally that's the package root, but some
-        /// packages are zipped with a single wrapper folder (so map.json sits one level down, as "crystalize/map.json"):
-        /// when the root holds nothing but that one folder and map.json is in it, the wrapper is the content root. Anything
-        /// else (map.json at the root, or extra files beside the wrapper) returns the root unchanged, so the caller's
-        /// "no map.json" check still rejects a genuinely malformed package.</summary>
-        private static string ContentRoot(string extracted)
+        /// <summary>The folder inside the extracted package that holds map.json. Normally that's the package root, but packages
+        /// are often zipped with wrapper folders (map.json one level down, as "crystalize/map.json", or deeper, as
+        /// "Maps/My Map/map.json"), so the whole package is searched, the way skins are lifted out of their folder: the
+        /// shallowest map.json wins and its folder becomes the installed map. Two map.json files equally shallow in different
+        /// folders are a package of several maps, which can't be told apart, so it's refused; no map.json anywhere returns the
+        /// root unchanged and the caller's "no map.json" check rejects the package.</summary>
+        public static string ContentRoot(string extracted)
         {
             if (File.Exists(Path.Combine(extracted, "map.json"))) return extracted;
-            string[] entries = Directory.GetFileSystemEntries(extracted);
-            if (entries.Length == 1 && Directory.Exists(entries[0]) && File.Exists(Path.Combine(entries[0], "map.json")))
-                return entries[0];
-            return extracted;
+            var found = new List<string>();
+            var level = new List<string> { extracted };
+            while (level.Count > 0 && found.Count == 0)
+            {
+                var next = new List<string>();
+                foreach (string dir in level)
+                    foreach (string sub in Directory.GetDirectories(dir).OrderBy(d => d, StringComparer.Ordinal))
+                    {
+                        if (Path.GetFileName(sub).Equals("__MACOSX", StringComparison.OrdinalIgnoreCase)) continue; // macOS zip metadata, never a map
+                        if (File.Exists(Path.Combine(sub, "map.json"))) found.Add(sub);
+                        else next.Add(sub);
+                    }
+                level = next;
+            }
+            if (found.Count > 1)
+                throw new InvalidOperationException("the package holds more than one map (" + string.Join(", ", found.Select(f => Path.GetRelativePath(extracted, f).Replace('\\', '/'))) + "); upload one map per package");
+            return found.Count == 1 ? found[0] : extracted;
         }
 
         private static string? HubIdOf(string folder)
