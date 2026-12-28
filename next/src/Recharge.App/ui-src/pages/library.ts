@@ -413,7 +413,10 @@ async function runItems(items: Item[]): Promise<void> {
       queueState.set(key, { state: 'installed' });
       ok += 1;
     } catch (error) {
-      queueState.set(key, { state: 'failed', message: describeError(error) });
+      const message = describeError(error);
+      queueState.set(key, { state: 'failed', message });
+      // Say why: the summary toast below only counts, and the card has nowhere to show the reason.
+      toast('Could not install ' + item.name + ': ' + message, 'error');
     }
     renderQueueBar();
   }
