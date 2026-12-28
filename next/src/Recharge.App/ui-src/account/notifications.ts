@@ -1,5 +1,6 @@
 /** The bell in the top bar: the hub's notifications for the signed-in account (new mod submissions for admins, review results for uploaders). */
 import { h } from '../dom.js';
+import { icon } from '../icons.js';
 import { describeError } from '../bridge.js';
 import { relativeTime } from '../create/format.js';
 import { libraryRoute } from '../community/format.js';
@@ -146,7 +147,8 @@ export function initBell(bell: HTMLElement): void {
     const actions = h('span', { className: 'bell-actions' });
     const head = h('div', { className: 'bell-head' }, h('strong', { text: 'Notifications' }), actions);
     if (currentUser()) {
-      const again = h('button', { className: 'link-btn', text: refreshing ? 'Refreshing…' : 'Refresh', attrs: { type: 'button', title: 'Check for new notifications now' } }) as HTMLButtonElement;
+      const again = h('button', { className: 'btn btn-primary bell-refresh' + (refreshing ? ' is-busy' : ''), attrs: { type: 'button', title: 'Check for new notifications now' } },
+        icon('refresh', 16), h('span', { text: refreshing ? 'Refreshing…' : 'Refresh' })) as HTMLButtonElement;
       again.disabled = refreshing;
       again.addEventListener('click', () => { void refreshNow(); });
       actions.appendChild(again);

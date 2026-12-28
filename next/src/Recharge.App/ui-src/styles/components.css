@@ -910,7 +910,10 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 .bell-panel { position: fixed; top: 54px; right: 70px; width: min(360px, calc(100vw - 24px)); max-height: 70vh; overflow-y: auto; z-index: 60; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.45); padding: 6px; }
 .bell-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; }
 .bell-actions { display: flex; gap: 12px; align-items: center; }
-.bell-actions .link-btn:disabled { opacity: .6; cursor: default; }
+.bell-refresh { height: 28px; padding: 0 10px; gap: 6px; font-size: 15px; }
+.bell-refresh:disabled { opacity: .7; }
+.bell-refresh.is-busy svg { animation: bell-spin .9s linear infinite; }
+@keyframes bell-spin { to { transform: rotate(360deg); } }
 .bell-empty { padding: 10px 8px; margin: 0; }
 .bell-item { display: grid; gap: 2px; width: 100%; text-align: left; background: none; border: 0; color: inherit; border-radius: 8px; padding: 8px; cursor: pointer; font: inherit; }
 .bell-item:hover { background: rgba(255,255,255,.06); }
