@@ -15,7 +15,7 @@ namespace Recharge.Relay
             if (args.Length > 0 && int.TryParse(args[0], out var argPort)) opts.Port = argPort;
             var server = new RelayServer(opts);
             await server.StartAsync();
-            Console.WriteLine($"IGTAP multiplayer relay (WebSocket) listening on :{server.Port} (members/lobby {opts.MaxLobbyMembers}, per-ip {opts.MaxConnectionsPerIp})");
+            Console.WriteLine($"IGTAP multiplayer relay (WebSocket) listening on {opts.BindAddress}:{server.Port} (members/lobby {opts.MaxLobbyMembers}, per-ip {opts.MaxConnectionsPerIp})");
 
             using var cts = new CancellationTokenSource();
             Console.CancelKeyPress += (s, e) => { e.Cancel = true; cts.Cancel(); };

@@ -55,8 +55,10 @@ namespace Recharge.App.Lobbies
                 v = v!.Trim();
                 int colon = v.LastIndexOf(':');
                 if (colon > 0 && int.TryParse(v.Substring(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int port) && port > 0 && port < 65536)
-                    return (v.Substring(0, colon), port);
-                if (colon < 0) return (v, NetUri.DefaultPort);
+                {
+                    if (NetUri.IsAllowedHost(v.Substring(0, colon), port)) return (v.Substring(0, colon), port);
+                }
+                else if (colon < 0 && NetUri.IsAllowedHost(v, NetUri.DefaultPort)) return (v, NetUri.DefaultPort);
             }
             return (NetUri.DefaultHost, NetUri.DefaultPort);
         }

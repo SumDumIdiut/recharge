@@ -6,6 +6,8 @@ namespace Recharge.Relay
     public sealed class RelayOptions
     {
         public int Port { get; set; } = 7777;
+        /// <summary>Address to listen on. Loopback by default (the portal proxies to it); RELAY_BIND overrides, e.g. 0.0.0.0.</summary>
+        public System.Net.IPAddress BindAddress { get; set; } = System.Net.IPAddress.Loopback;
         public int MaxConnections { get; set; } = 500;
         public int MaxConnectionsPerIp { get; set; } = 20;
         public int MaxPayloadBytes { get; set; } = 8 * 1024;
@@ -20,6 +22,8 @@ namespace Recharge.Relay
                 var raw = Environment.GetEnvironmentVariable(name);
                 if (!string.IsNullOrEmpty(raw) && int.TryParse(raw, out var v) && v > 0) set(v);
             }
+            var bind = Environment.GetEnvironmentVariable("RELAY_BIND");
+            if (!string.IsNullOrWhiteSpace(bind) && System.Net.IPAddress.TryParse(bind.Trim(), out var ba)) BindAddress = ba;
             Num("RELAY_PORT", v => Port = v);
             Num("RELAY_MAX_CONNECTIONS", v => MaxConnections = v);
             Num("RELAY_MAX_CONNECTIONS_PER_IP", v => MaxConnectionsPerIp = v);

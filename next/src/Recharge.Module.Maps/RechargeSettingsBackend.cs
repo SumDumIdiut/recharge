@@ -132,6 +132,25 @@ namespace Recharge.Module.Maps
             Save();
         }
 
+        /// <summary>One merged "Frame rate" list: entry 0 is V-sync, then the game's own FPS options.</summary>
+        internal static List<string> FrameRateChoices(IList<string> fpsOptions)
+        {
+            var list = new List<string> { "V-sync" };
+            list.AddRange(fpsOptions);
+            return list;
+        }
+
+        internal static int ReadFrameRateChoice(IList<string> fpsOptions) =>
+            ReadVsync() ? 0 : 1 + ReadFpsIndex(fpsOptions);
+
+        /// <summary>Choice 0 turns V-sync on; a number turns V-sync off and applies that FPS.</summary>
+        internal static void ApplyFrameRateChoice(int choice, IList<string> fpsOptions)
+        {
+            if (choice <= 0) { ApplyVsync(true); return; }
+            ApplyVsync(false);
+            ApplyFps(choice - 1, fpsOptions);
+        }
+
         internal static int ReadFpsIndex(IList<string> options)
         {
             if (PlayerPrefs.HasKey("FPS")) return Clamp(PlayerPrefs.GetInt("FPS"), options.Count);
@@ -271,7 +290,11 @@ namespace Recharge.Module.Maps
             internal int GamepadIndex = -1;
             // The chat key is a PlayerPrefs key owned by MpInGameChatHud, not an InputAction.
             internal bool IsChat;
+            // The Move rows' controller binding is the one shared left stick; it cannot be rebound per row.
+            internal bool GamepadReadOnly;
         }
+
+        internal static List<KeybindRow> CurrentRows = new List<KeybindRow>();
 
         private static bool BindingHasGroup(InputBinding binding, string group)
         {
@@ -335,8 +358,7 @@ namespace Recharge.Module.Maps
                 {
                     var bindings = move.bindings.ToArray();
                     foreach (var part in new[] { "Up", "Down", "Left", "Right" })
-                        rows.Add(new KeybindRow { Label = "Move " + part, Action = move, BindingIndex = FindBinding(bindings, false, part), GamepadIndex = FindBinding(bindings, true, part) });
-                    rows.Add(new KeybindRow { Label = "Move stick", Action = move, GamepadIndex = FindBinding(bindings, true) });
+                        rows.Add(new KeybindRow { Label = "Move " + part, Action = move, BindingIndex = FindBinding(bindings, false, part), GamepadReadOnly = true });
                 }
                 // Stable action names keep the menu's labels and order independent of the hidden, localized vanilla rows.
                 foreach (var entry in new[] { ("Jump", "Jump 1"), ("Jump2", "Jump 2"), ("Dash", "Dash 1"), ("Dash2", "Dash 2"),
@@ -349,8 +371,9 @@ namespace Recharge.Module.Maps
                         BindingIndex = FindBinding(bindings, false), GamepadIndex = FindBinding(bindings, true) });
                 }
             }
-            // The chat key lives on the Controls tab alongside the InputAction rows.
-            rows.Add(new KeybindRow { Label = "Chat key", IsChat = true });
+            // The chat key lives in the Controls list alongside the InputAction rows (only when the Net module is loaded).
+            if (ChatHudType() != null) rows.Add(new KeybindRow { Label = "Chat key", IsChat = true });
+            CurrentRows = rows;
             return rows;
         }
 
@@ -369,6 +392,7 @@ namespace Recharge.Module.Maps
         {
             if (row == null) return "NONE";
             if (row.IsChat) return gamepad ? "NONE" : ChatKeyDisplay();
+            if (gamepad && row.GamepadReadOnly) return "LEFT STICK";
 
             int index = gamepad ? row.GamepadIndex : row.BindingIndex;
             if (row.Action == null || index < 0 || index >= row.Action.bindings.Count) return "NONE";
@@ -385,20 +409,28 @@ namespace Recharge.Module.Maps
         {
             if (row == null) return false;
             if (row.IsChat) return !gamepad;
+            if (gamepad && row.GamepadReadOnly) return false;
             int index = gamepad ? row.GamepadIndex : row.BindingIndex;
             return row.Action != null && index >= 0 && index < row.Action.bindings.Count;
         }
 
         private static InputActionRebindingExtensions.RebindingOperation _rebind;
 
+        internal static bool RebindActive => _rebind != null;
+
         internal static void CancelRebind() => _rebind?.Cancel();
 
-        internal static bool BeginRebind(KeybindRow row, bool gamepad, Action onFinished, Func<InputControl, bool> cancelControl)
+        /// <summary>True when the action behind the row is enabled again (diagnostics).</summary>
+        internal static bool ActionEnabled(KeybindRow row) => row != null && row.Action != null && row.Action.enabled;
+
+        /// <summary>onFinished gets (saved, rows swapped with because the new key was already used in that column).</summary>
+        internal static bool BeginRebind(KeybindRow row, bool gamepad, Action<bool, List<KeybindRow>> onFinished, Func<InputControl, bool> cancelControl)
         {
             if (_rebind != null || row == null || row.IsChat || !CanRebind(row, gamepad)) return false;
             int target = gamepad ? row.GamepadIndex : row.BindingIndex;
             var action = row.Action;
             bool enabled = action.enabled;
+            string oldPath = EffectivePath(row, gamepad);
             // Only the action being rebound must be disabled; keep the UI action map usable.
             action.Disable();
             try
@@ -407,6 +439,8 @@ namespace Recharge.Module.Maps
                     .WithControlsHavingToMatchPath(gamepad ? "<Gamepad>" : "<Keyboard>")
                     .WithCancelingThrough(gamepad ? "<Gamepad>/start" : "<Keyboard>/escape");
                 if (!gamepad) operation.WithControlsHavingToMatchPath("<Mouse>");
+                // A nudge of a stick must never bind; the controller column takes buttons and the d-pad only.
+                if (gamepad) operation.WithControlsExcluding("<Gamepad>/leftStick").WithControlsExcluding("<Gamepad>/rightStick");
                 // A mouse click on the visible Cancel/Back controls is a cancel,
                 // even though the same mouse button is an otherwise valid binding.
                 if (cancelControl != null) operation.OnPotentialMatch(op =>
@@ -420,8 +454,14 @@ namespace Recharge.Module.Maps
                     _rebind = null;
                     try { op.Dispose(); }
                     finally { if (enabled) action.Enable(); }
-                    if (saved) SaveKeybinds();
-                    onFinished?.Invoke();
+                    List<KeybindRow> swapped = null;
+                    if (saved)
+                    {
+                        try { swapped = ResolveDuplicates(row, gamepad, oldPath); }
+                        catch (Exception ex) { Debug.LogWarning("[RechargeSettings] duplicate check: " + ex.Message); }
+                        SaveKeybinds();
+                    }
+                    onFinished?.Invoke(saved, swapped);
                 }
                 operation.OnComplete(op => Finish(op, true)).OnCancel(op => Finish(op, false)).Start();
                 return true;
@@ -434,6 +474,49 @@ namespace Recharge.Module.Maps
                 Debug.LogWarning("[RechargeSettings] keybind: " + ex.Message);
                 return false;
             }
+        }
+
+        private static string EffectivePath(KeybindRow row, bool gamepad)
+        {
+            int index = gamepad ? row.GamepadIndex : row.BindingIndex;
+            if (row.Action == null || index < 0 || index >= row.Action.bindings.Count) return null;
+            return row.Action.bindings[index].effectivePath;
+        }
+
+        /// <summary>If another row in the same column now has the freshly bound path, give it the old binding (a swap).</summary>
+        internal static List<KeybindRow> ResolveDuplicates(KeybindRow row, bool gamepad, string oldPath)
+        {
+            string newPath = EffectivePath(row, gamepad);
+            if (string.IsNullOrEmpty(newPath) || string.Equals(newPath, oldPath, StringComparison.OrdinalIgnoreCase)) return null;
+            List<KeybindRow> swapped = null;
+            foreach (var other in CurrentRows)
+            {
+                if (other == row || other.IsChat || other.Action == null) continue;
+                if (gamepad && other.GamepadReadOnly) continue;
+                int index = gamepad ? other.GamepadIndex : other.BindingIndex;
+                if (index < 0 || index >= other.Action.bindings.Count) continue;
+                if (other.Action == row.Action && index == (gamepad ? row.GamepadIndex : row.BindingIndex)) continue;
+                if (!string.Equals(other.Action.bindings[index].effectivePath, newPath, StringComparison.OrdinalIgnoreCase)) continue;
+                other.Action.ApplyBindingOverride(index, oldPath ?? "");
+                if (swapped == null) swapped = new List<KeybindRow>();
+                swapped.Add(other);
+            }
+            return swapped;
+        }
+
+        /// <summary>Clears every binding override on the rows' actions, saves Keybinds.txt and resets the chat key.</summary>
+        internal static void ResetAllBindings()
+        {
+            CancelRebind();
+            var done = new HashSet<InputAction>();
+            foreach (var row in CurrentRows)
+            {
+                if (row.IsChat || row.Action == null || !done.Add(row.Action)) continue;
+                try { row.Action.RemoveAllBindingOverrides(); }
+                catch (Exception ex) { Debug.LogWarning("[RechargeSettings] reset " + row.Action.name + ": " + ex.Message); }
+            }
+            ApplyChatKey(Key.Enter);
+            SaveKeybinds();
         }
 
         private static void SaveKeybinds()

@@ -45,17 +45,31 @@ public sealed class RelayAddress
         Port = port;
     }
 
-    /// <summary>Null for empty or invalid text (the default relay is then used).</summary>
+    /// <summary>Null for empty, invalid or disallowed text (the default relay is then used).</summary>
     public static RelayAddress? Parse(string? text, int defaultPort = 443)
     {
         if (text == null) return null;
         text = text.Trim();
         if (text.Length == 0) return null;
         int i = text.LastIndexOf(':');
-        if (i < 0) return new RelayAddress(text, defaultPort);
+        if (i < 0) return Checked(text, defaultPort);
         if (i == 0 || i == text.Length - 1) return null;
         if (!int.TryParse(text.Substring(i + 1), out var port) || port < 1 || port > 65535) return null;
-        return new RelayAddress(text.Substring(0, i), port);
+        return Checked(text.Substring(0, i), port);
+    }
+
+    private static RelayAddress? Checked(string host, int port)
+        => IsAllowed(host, port) ? new RelayAddress(host, port) : null;
+
+    /// <summary>Same rule as NetUri.IsAllowedHost (Recharge.Link cannot reference Recharge.Net): a DNS name on 443, or loopback on any port. Raw public IPs are refused so an intent cannot point a client at a stranger's server.</summary>
+    internal static bool IsAllowed(string host, int port)
+    {
+        string h = host.Trim();
+        if (h.Length > 2 && h[0] == '[' && h[h.Length - 1] == ']') h = h.Substring(1, h.Length - 2);
+        if (h.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        if (System.Net.IPAddress.TryParse(h, out var ip)) return System.Net.IPAddress.IsLoopback(ip);
+        if (h.IndexOf(':') >= 0) return false;
+        return port == 443;
     }
 }
 
@@ -90,7 +104,7 @@ public sealed class GameLinkController
         RelayAddress? relay = null;
         if (o.TryGetValue("relay", out var r) && r is JsonString rs && rs.Value.Length > 0)
         {
-            relay = RelayAddress.Parse(rs.Value) ?? throw new ArgumentException("lobby.join: bad relay address");
+            relay = RelayAddress.Parse(rs.Value); // null (invalid or disallowed) means the default relay
         }
         return _host.JoinLobbyAsync((int)lobby, relay);
     }
@@ -111,7 +125,7 @@ public sealed class GameLinkController
         RelayAddress? relay = null;
         if (o.TryGetValue("relay", out var r) && r is JsonString rs && rs.Value.Length > 0)
         {
-            relay = RelayAddress.Parse(rs.Value) ?? throw new ArgumentException("lobby.host: bad relay address");
+            relay = RelayAddress.Parse(rs.Value); // null (invalid or disallowed) means the default relay
         }
         return _host.HostLobbyAsync(new HostRequest(name, folder, hubId, mapName ?? folder, hard), relay);
     }

@@ -121,7 +121,7 @@ namespace Recharge.Relay
 
         public Task StartAsync()
         {
-            _listener = new TcpListener(IPAddress.Any, _opt.Port);
+            _listener = new TcpListener(_opt.BindAddress, _opt.Port);
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             _acceptTask = Task.Run(AcceptLoop);
