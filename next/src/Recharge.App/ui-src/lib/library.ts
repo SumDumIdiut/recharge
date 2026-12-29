@@ -498,11 +498,12 @@ export function countByKind(items: Item[]): Record<Kind | 'all', number> {
   return counts as Record<Kind | 'all', number>;
 }
 
+/** Newest hub items for home's "New on the hub"; AI-account uploads are left out. */
 export function newestAcross(lists: Lists, n: number): Item[] {
   const all: Item[] = [];
   for (const kind of KINDS) {
     if (kind === 'games') continue;
-    for (const item of lists[kind] || []) all.push(item);
+    for (const item of lists[kind] || []) if (!item.ai) all.push(item);
   }
   return sortItems(all, 'new').slice(0, n);
 }
