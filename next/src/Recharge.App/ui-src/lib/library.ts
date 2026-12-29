@@ -352,10 +352,10 @@ function localItem(kind: Kind, id: string, name: string, version: string, ref: I
 
 /** Everything that is installed, merged with its hub row when there is one. */
 /**
- * Mods Recharge has built in (Navigator, DOTnet, Skinmod): its loader does their jobs, so they are not offered or listed as mods.
- * The folders stay where they are (the maps and skins live inside them).
+ * Mods that come with Recharge (the Navigator, built into its loader, and Skinmod, installed with it): not offered or listed as mods.
+ * The folders stay where they are (the maps and skins live inside them). DOTnet is a normal mod since loader 1.1.0, installed from the Library.
  */
-export const EMBEDDED_MODS: readonly string[] = ['recharge.maps', 'recharge.multiplayer', 'recharge.customskins'];
+export const EMBEDDED_MODS: readonly string[] = ['recharge.maps', 'recharge.customskins'];
 
 export function isEmbeddedMod(item: Pick<Item, 'kind' | 'modId' | 'id'>): boolean {
   return item.kind === 'mods' && EMBEDDED_MODS.includes((item.modId || item.id).toLowerCase());

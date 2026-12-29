@@ -14,8 +14,8 @@ namespace Recharge.App.Bridge
         public static void Register(CommandRegistry registry)
         {
             registry.Register("loader.status", args => Run(t => LoaderPatcher.Inspect(t.Game, t.Files), args));
-            registry.Register("loader.install", args => Run(t => LoaderPatcher.Install(t.Game, t.Files, GameProcess.IsRunning), args));
-            registry.Register("loader.repair", args => Run(t => LoaderPatcher.Repair(t.Game, t.Files, GameProcess.IsRunning), args));
+            registry.Register("loader.install", args => Run(t => WithBundledMods(t.Game, LoaderPatcher.Install(t.Game, t.Files, GameProcess.IsRunning)), args));
+            registry.Register("loader.repair", args => Run(t => WithBundledMods(t.Game, LoaderPatcher.Repair(t.Game, t.Files, GameProcess.IsRunning)), args));
             registry.Register("loader.mode", args =>
             {
                 string game = GameFinder.Find() ?? throw new InvalidOperationException("io: IGTAP wasn't found");
@@ -39,10 +39,24 @@ namespace Recharge.App.Bridge
                     LoaderState state = LoaderPatcher.Inspect(game, files).State;
                     if (state == LoaderState.Outdated || state == LoaderState.Broken)
                         LoaderPatcher.Repair(game, files, GameProcess.IsRunning);
+                    SyncBundledMods(game);
                 }
                 return LoaderPatcher.SetMode(game, modded, GameProcess.IsRunning).Detail;
             }
             catch (PatcherException e) { throw new InvalidOperationException(e.Message); }
+        }
+
+        /// <summary>Skinmod ships with Recharge and goes in with the loader; pre-split copies of Skinmod and DOTnet are tidied away (see BundledMods).</summary>
+        private static LoaderStatus WithBundledMods(string game, LoaderStatus status)
+        {
+            SyncBundledMods(game);
+            return status;
+        }
+
+        private static void SyncBundledMods(string game)
+        {
+            try { BundledMods.Sync(game); }
+            catch (Exception e) { Console.Error.WriteLine("bundled mods: " + e.Message); }
         }
 
         public static JsonNode ModeJson(ModeStatus m)

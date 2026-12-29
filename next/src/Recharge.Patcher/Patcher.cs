@@ -213,6 +213,7 @@ namespace Recharge.Patcher
             // Verify the game's shape before deploying any loader DLLs.
             byte[] patched = BuildPatched(original, loaderSrc);
             // Loader files first (the hook is harmless without them only if they exist), then the hook.
+            Dictionary<string, string> previous = ReadState(managed);
             var record = new Dictionary<string, string>();
             foreach (string src in files)
             {
@@ -226,6 +227,10 @@ namespace Recharge.Patcher
 
             if (!File.Exists(asm) || !File.ReadAllBytes(asm).AsSpan().SequenceEqual(patched)) AtomicWrite(asm, patched);
             WriteState(managed, record);
+            // Files an earlier loader installed that this one no longer ships (Recharge.Module.Skins / .Net before loader 1.1.0).
+            foreach (string name in previous.Keys)
+                if (!record.ContainsKey(name) && string.Equals(name, Path.GetFileName(name), StringComparison.Ordinal) && name.StartsWith("Recharge.", StringComparison.Ordinal))
+                    TryDelete(Path.Combine(managed, name));
 
             Shape after = Analyze(asm);
             if (!after.HasHook || !after.WellFormed || after.Legacy || after.Foreign != null)

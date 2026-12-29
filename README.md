@@ -23,7 +23,8 @@ One small file, picked for your system. Run it once and it installs itself, down
 - **Mods** — install, enable, disable and remove mods from the hub; the Installed tab lists enabled ones first.
 - **Maps (Navigator)** — play custom real-asset maps and switch between Base Game and B-Side.
 - **Amplifier** — an in-app level editor: tiling, spikes, moss, vines, movers, triggers, courses and file-definable custom items, with live playtest.
-- **Skins (Skinmod)** — reskin the player, including custom sounds and the dash / double-jump indicators.
+- **Skins (Skinmod)** — reskin the player, including custom sounds and the dash / double-jump indicators. Skinmod is its own mod ([recharge-skins](https://github.com/SumDumIdiut/recharge-skins)) and comes installed with Recharge.
+- **Multiplayer (DOTnet)** — lobbies, ghosts, co-op and Hide & Seek. DOTnet is its own mod ([recharge-dotnet](https://github.com/SumDumIdiut/recharge-dotnet)); install it from **Library → Mods**.
 - **Social** — friends, direct messages and group chats, with reactions, replies, media and custom emoji.
 - **Games** — download older IGTAP builds from the library; WebGL builds play in their own window, standalone demos start directly.
 - **Works with your setup** — detects Steam libraries, launches through Steam/Proton on Linux, and restores vanilla whenever you want.
@@ -41,6 +42,7 @@ Mods are small .NET assemblies that reference `Recharge.ModApi`. The quickest st
 | Repository | Contains |
 |---|---|
 | [recharge-mods](https://github.com/SumDumIdiut/recharge-mods) | Example mods (multiplayer, physics, TAS tool, …) and a `_template` to start from |
+| [recharge-dotnet](https://github.com/SumDumIdiut/recharge-dotnet) | DOTnet, online multiplayer |
 | [recharge-maps](https://github.com/SumDumIdiut/recharge-maps) | Navigator |
 | [recharge-skins](https://github.com/SumDumIdiut/recharge-skins) | Skinmod, with a ready-made `skin-template` |
 

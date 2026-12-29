@@ -36,6 +36,8 @@ namespace Recharge.App.Library
         private static readonly string[] VideoExts = { "mp4", "webm" };
         private static readonly string[] AudioExts = { "mp3", "ogg", "wav" };
         private static readonly HashSet<string> UserData = new HashSet<string>(StringComparer.Ordinal) { "data", "maps", "saves" };
+        /// <summary>Loose files the app writes into a mod's folder that an update must keep (DOTnet's name and display settings).</summary>
+        private static readonly HashSet<string> UserFiles = new HashSet<string>(StringComparer.Ordinal) { "identity.json", "display.json" };
 
         private readonly ContentKind _kind;
         private readonly string _root;
@@ -301,6 +303,12 @@ namespace Recharge.App.Library
             foreach (string entry in Directory.GetFileSystemEntries(target))
             {
                 string n = Path.GetFileName(entry);
+                if (UserFiles.Contains(n) && File.Exists(entry))
+                {
+                    string file = Path.Combine(tmp, n);
+                    if (!File.Exists(file) && !Directory.Exists(file)) { Move(entry, file); moved.Add((entry, file)); }
+                    continue;
+                }
                 if (!UserData.Contains(n) || !Directory.Exists(entry)) continue;
                 string dest = Path.Combine(tmp, n);
                 if (!Directory.Exists(dest) && !File.Exists(dest)) { Move(entry, dest); moved.Add((entry, dest)); }

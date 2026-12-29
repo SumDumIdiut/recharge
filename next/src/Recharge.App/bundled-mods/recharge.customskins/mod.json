@@ -1,0 +1,10 @@
+{
+  "id": "recharge.customskins",
+  "displayName": "Skinmod",
+  "version": "2.2.0",
+  "author": "Flipped",
+  "description": "Change how your player looks and sounds: custom player sprites, dash and double-jump indicators, and sound effects. Pick a skin in the Recharge app or from the pause menu.",
+  "entryAssembly": "RechargeSkinmod.dll",
+  "minLoaderVersion": "1.1.0",
+  "enabled": true
+}

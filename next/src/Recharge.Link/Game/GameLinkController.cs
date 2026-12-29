@@ -4,7 +4,7 @@ using Recharge.Core.Json;
 
 namespace Recharge.Link.Game;
 
-/// <summary>What the game does for the app's intents. The Net module implements it on the Unity main thread.</summary>
+/// <summary>What the game does for the app's intents. RechargeLoader implements it (LoaderLink), handing lobbies to DOTnet through GameLink.Lobby.</summary>
 public interface IGameLinkHost
 {
     /// <summary>Connects to the relay (host/port, or the default when null) and joins the lobby. Throws with a readable message when it cannot.</summary>

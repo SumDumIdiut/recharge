@@ -13,8 +13,10 @@
     <ProjectReference Include="../Recharge.Loader.Core/Recharge.Loader.Core.csproj" />
     <ProjectReference Include="../Recharge.ModApi/Recharge.ModApi.csproj" />
     <ProjectReference Include="../Recharge.Module.Maps/Recharge.Module.Maps.csproj" />
-    <ProjectReference Include="../Recharge.Module.Skins/Recharge.Module.Skins.csproj" />
-    <ProjectReference Include="../Recharge.Module.Net/Recharge.Module.Net.csproj" />
+    <ProjectReference Include="../Recharge.Link/Recharge.Link.csproj" />
+    <ProjectReference Include="../Recharge.Core/Recharge.Core.csproj" />
+    <!-- Not used by the loader itself: shipped with it for DOTnet (a mod since loader 1.1.0), which speaks the relay protocol. -->
+    <ProjectReference Include="../Recharge.Net/Recharge.Net.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(HasGame)' == 'true'">
     <Reference Include="Assembly-CSharp"><HintPath>$(GameManagedDir)/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>

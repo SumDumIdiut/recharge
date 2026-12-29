@@ -210,7 +210,8 @@ namespace Recharge.App.Library
         }
 
         /// <summary>Ids of mods RechargeLoader 2 carries built in. Their folders, when present, are skipped by the loader, so an on/off switch means nothing for them.</summary>
-        public static readonly string[] BuiltInModIds = { "recharge.maps", "recharge.multiplayer", "recharge.customskins", "Skins", "Skinmod" };
+        // Skinmod ships with Recharge (bundled-mods/), so it is listed with the built-ins; DOTnet is a normal, opt-in mod since loader 1.1.0.
+        public static readonly string[] BuiltInModIds = { "recharge.maps", "recharge.customskins", "Skins", "Skinmod" };
 
         /// <summary>
         /// Switches an installed mod on or off by writing "enabled" in its mod.json (the loader skips a disabled mod). <paramref name="folderOrId"/> is the

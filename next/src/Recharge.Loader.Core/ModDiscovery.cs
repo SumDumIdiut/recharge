@@ -53,6 +53,12 @@ namespace Recharge.Loader.Core
                     continue;
                 }
 
+                if (SplitMods.IsRetired(mod.Id, mod.Manifest.Version))
+                {
+                    Log(log, "[Recharge] Mod '" + mod.Id + "' " + mod.Manifest.Version + " predates its split out of the loader - skipped.");
+                    continue;
+                }
+
                 eligible[mod.Id] = mod;
             }
 

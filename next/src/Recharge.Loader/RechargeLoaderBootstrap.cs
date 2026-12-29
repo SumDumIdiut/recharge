@@ -13,7 +13,8 @@ using UnityEngine.SceneManagement;
 
 public static class RechargeLoaderBootstrap
 {
-    public static readonly Version LoaderVersion = new Version(1, 0, 0);
+    // 1.1.0: Skinmod and DOTnet are mods again (no longer built in); the app link is the loader's own (Recharge.Link.Game.GameLink).
+    public static readonly Version LoaderVersion = new Version(1, 1, 0);
     private static bool _initialized;
 
     private static EventBus _events;
@@ -63,6 +64,8 @@ public static class RechargeLoaderBootstrap
 
         ConnectSharedLink();
         LoadBuiltins(menu);
+        try { LoaderLink.Start(SharedLink, _events, _ticker, id => ModRegistry.TryGetValue(id, out var m) ? m : null); }
+        catch (Exception e) { Debug.LogError("[Recharge] app link setup failed: " + e); }
         DiscordPuzzleButton.Install(menu);
         PuzzleRainbowMenu.Install(menu);
         _events.On(RechargeEvents.SceneLoaded, _ =>
@@ -71,8 +74,13 @@ public static class RechargeLoaderBootstrap
             DiscordPuzzleButton.Install(liveMenu);
             PuzzleRainbowMenu.Install(liveMenu);
         });
+        LoadMods(menu);
+        // Connect once every mod has registered its intent handlers: the app sends its first intent the moment the game connects.
         if (SharedLink != null) _ = SharedLink.ConnectAsync();
+    }
 
+    private static void LoadMods(pauseMenuScript menu)
+    {
         var modsRoot = ModsRoot;
         if (!Directory.Exists(modsRoot))
         {
@@ -105,29 +113,26 @@ public static class RechargeLoaderBootstrap
         _events.Emit(RechargeEvents.ModsReady);
     }
 
-    // One LinkClient from RECHARGE_LINK (or the link file the app wrote next to the game), handed to every module that talks to the app.
+    // One LinkClient from RECHARGE_LINK (or the link file the app wrote next to the game); mods reach it through GameLink.Client.
     private static void ConnectSharedLink()
     {
         try
         {
             SharedLink = LinkLaunchFile.Consume(Path.GetDirectoryName(Application.dataPath) ?? ".")
                 ?? LinkClient.FromEnvironment();
-            Recharge.Module.Skins.SkinsModule.SharedLink = SharedLink;
-            Recharge.Module.Net.RechargeNetModule.SharedLink = SharedLink;
-            // Connecting waits until the built-in modules have registered their intent handlers (see Init): the app sends its first
+            // Connecting waits until every module and mod has registered its intent handlers (see Init): the app sends its first
             // intent the moment the game connects, and the Navigator alone takes seconds to load.
         }
         catch (Exception e) { Debug.LogError("[Recharge] app link failed: " + e); }
     }
 
-    // The built-in modules replace the hub mods of the same ids; DiscoverManifests skips those folders.
+    // The built-in module (the Navigator) replaces the hub mod of the same id; DiscoverManifests skips that folder.
+    // Skinmod and DOTnet were built in too until loader 1.1.0; they load from Mods/ like any other mod now.
     private static void LoadBuiltins(pauseMenuScript menu)
     {
         var modules = new IRechargeMod[]
         {
             new Recharge.Module.Maps.RechargeMapsModule(),
-            new Recharge.Module.Skins.SkinsModule(),
-            new Recharge.Module.Net.RechargeNetModule(),
         };
         foreach (var mod in modules)
         {
@@ -188,6 +193,11 @@ public static class RechargeLoaderBootstrap
             if (Builtins.HasBuiltInFor(manifest.id))
             {
                 Debug.Log("[Recharge] Skipping " + manifest.id + ": built into the loader now.");
+                continue;
+            }
+            if (SplitMods.IsRetired(manifest.id, manifest.version))
+            {
+                Debug.Log("[Recharge] Skipping " + manifest.id + " " + manifest.version + ": an old copy from before it was split out of the loader; install the current one from the Library.");
                 continue;
             }
             if (result.ContainsKey(manifest.id))

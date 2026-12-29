@@ -58,12 +58,10 @@ namespace Recharge.Loader.Core
             if (string.Equals(LegacyModId, modId, StringComparison.OrdinalIgnoreCase)) return true;
             if (string.Equals(ModId, modId, StringComparison.OrdinalIgnoreCase)) return true;
 
-            // Name-based handover for the three built-ins.
+            // Name-based handover for the built-in Navigator. (Skinmod and DOTnet were built in until loader 1.1.0; see SplitMods.)
             string lower = (Name ?? Id).ToLowerInvariant();
             string target = modId.ToLowerInvariant();
             if (target == "recharge.maps" && (lower.Contains("map") || lower.Contains("navigator"))) return true;
-            if (target == "recharge.multiplayer" && (lower.Contains("net") || lower.Contains("multi"))) return true;
-            if (target == "recharge.customskins" && (lower.Contains("skin") || lower.Contains("customskin"))) return true;
             return false;
         }
     }
