@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { imageBlobUrl } from '../lib/hub.js';
 import { KIND_LABEL, type Kind } from '../lib/library.js';
-import { kindPlaceholder, showSkinFrame } from '../components/itemCard.js';
+import { aiChip, kindPlaceholder, showSkinFrame } from '../components/itemCard.js';
 import { loadKind } from '../lib/hub.js';
 import { libraryKind, libraryRoute, monthYear, type Profile, type Upload } from '../community/format.js';
 import { hubImage } from '../community/api.js';
@@ -76,6 +76,7 @@ export function uploadCard(upload: Upload, interactive = true): HTMLElement {
   const media = h('div', { className: 'card-media' });
   const kind = kindOf(upload.kind);
   if (kind) fillItemArt(media, kind, upload.id, upload.gallery);
+  if (upload.ai) { media.appendChild(aiChip()); card.classList.add('is-ai'); }
   card.appendChild(media);
   const body = h('div', { className: 'card-body' });
   body.appendChild(h('div', { className: 'card-name', text: upload.name, title: upload.name }));
@@ -243,6 +244,7 @@ export function renderProfile(d: ProfileData, o: PageOptions): HTMLElement {
   const legacy = nameStyle(author.name_color);
   styleName(name, ext.name, { compact: false, legacy: { color: legacy.color, background: legacy.background } });
   nameRow.appendChild(name);
+  if (d.hub.ai) nameRow.appendChild(aiChip('ai-chip is-inline'));
   if (d.hub.admin) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Admin' }));
   else if (d.hub.moderator) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Moderator' }));
   if (!d.hub.admin && d.hub.reviewer) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Mod reviewer' }));

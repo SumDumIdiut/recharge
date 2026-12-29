@@ -81,6 +81,14 @@ export function showSkinFrame(box: HTMLElement, image: HTMLImageElement): boolea
   return true;
 }
 
+/** The mark on everything an AI account uploaded: a chip in the top-right corner of its card's picture. */
+export function aiChip(className = 'ai-chip'): HTMLElement {
+  const chip = h('span', { className, title: 'Made by AI: uploaded by an AI account, straight from the server', attrs: { 'aria-label': 'Made by AI' } });
+  chip.appendChild(icon('sparkles', 14));
+  chip.appendChild(h('span', { text: 'AI' }));
+  return chip;
+}
+
 export function statusBadge(item: Item): HTMLElement | null {
   if (item.local) return h('span', { className: 'badge badge-local', text: 'Local' });
   if (item.status === 'update') return h('span', { className: 'badge badge-update', text: 'Update' });
@@ -161,6 +169,7 @@ export function itemMedia(item: Item): HTMLElement {
     media.appendChild(box);
     attachRenderedPreview(item, box, () => media.classList.add('has-img'));
   }
+  if (item.ai) media.appendChild(aiChip());
   return media;
 }
 
@@ -302,6 +311,10 @@ export function itemCard(item: Item): HTMLElement {
   // Playlists: a small square in the corner with how many items it holds.
   if (item.kind === 'playlists' && item.gallery.length > 0) {
     media.appendChild(h('span', { className: 'card-count', text: String(item.gallery.length), title: item.gallery.length + ' items' }));
+  }
+  if (item.ai) {
+    media.appendChild(aiChip());
+    card.classList.add('is-ai');
   }
   card.appendChild(media);
 

@@ -101,7 +101,7 @@ namespace Recharge.Server
         /// <summary>Styles that belong to one player (lower-case username): nobody else may save them (ui-src/profile/exclusive.ts).</summary>
         public static readonly IReadOnlyDictionary<string, string> ExclusiveFrames = new Dictionary<string, string> { ["x-flipped-signature"] = "flipped", ["x-flipped-frost"] = "flipped" };
         public static readonly IReadOnlyDictionary<string, string> ExclusiveAnims = new Dictionary<string, string> { ["signature"] = "flipped", ["frostfall"] = "flipped" };
-        public static readonly IReadOnlyDictionary<string, string> ExclusivePresets = new Dictionary<string, string> { ["flipped-signature"] = "flipped", ["flipped-frost"] = "flipped" };
+        public static readonly IReadOnlyDictionary<string, string> ExclusivePresets = new Dictionary<string, string> { ["flipped-signature"] = "flipped", ["flipped-frost"] = "flipped", ["chatgpt-ai"] = "chatgpt" };
 
         public static void CheckExclusive(JsonObject canon, string meName)
         {

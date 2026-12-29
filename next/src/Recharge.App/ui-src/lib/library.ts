@@ -57,6 +57,8 @@ export interface Item {
   type: string;
   /** Theme packs only: which event this pack belongs to; null for non-theme items. */
   event: string | null;
+  /** Uploaded by an AI account (the hub's uploaderAi): its card and page say it is AI-made. */
+  ai?: boolean;
 }
 
 export interface InstalledMod { id: string; displayName: string; version: string; enabled: boolean; folder: string; hubId: string | null; revision: number | null }
@@ -135,6 +137,7 @@ export function rowToItem(kind: Kind, row: unknown): Item | null {
     modId: r.modId === null || r.modId === undefined ? null : str(r.modId),
     mapUid: typeof r.mapUid === 'string' ? r.mapUid : null,
     sourceUrl: githubRepoUrl(r.sourceUrl),
+    ai: r.uploaderAi === true,
     local: false,
     status: null,
     installed: null,

@@ -381,3 +381,86 @@ details.pe-group:not([open]) > summary.pe-group-title::after { transform: rotate
   .pt-sig-flipped-frost .pt-bgl::before, .pt-sig-flipped-frost .pt-bgl::after, .pt-sig-flipped-frost .psec::after, .pt-sig-flipped-frost .profile-name,
   .pt-sig-flipped-frost .profile-head .pavatar::before, .pt-sig-flipped-frost .btn-primary::after { animation: none; }
 }
+
+/* ---------- The ChatGPT AI account's look: a whole-page layer, only on that account's profile (pt-sig-chatgpt-ai) ----------
+   Everything AI: a neural net of nodes and links drifting over a deep green-black field, a scan line reading down the page,
+   cards edged like circuit boards, a typing cursor after the name, and nodes orbiting the picture. */
+.pt-sig-chatgpt-ai { --ai-1: #10a37f; --ai-2: #3ee0b4; --ai-3: #d9fff3; --ai-edge: linear-gradient(135deg, rgba(62, 224, 180, .85), rgba(16, 163, 127, .35) 45%, rgba(217, 255, 243, .6) 80%, rgba(16, 163, 127, .8)); }
+.pt-sig-chatgpt-ai .pt-bgl { background:
+    radial-gradient(60% 40% at 50% 0%, rgba(16, 163, 127, .25), transparent 70%),
+    radial-gradient(40% 30% at 90% 85%, rgba(62, 224, 180, .12), transparent 70%),
+    linear-gradient(180deg, #03100c, #061a14 60%, #020a07); overflow: hidden; }
+/* Two layers of network: nodes with the links between them, drifting slowly at different speeds. */
+.pt-sig-chatgpt-ai .pt-bgl::before, .pt-sig-chatgpt-ai .pt-bgl::after { content: ''; position: absolute; inset: -220px; pointer-events: none; }
+.pt-sig-chatgpt-ai .pt-bgl::before {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' fill='none'%3E%3Cg stroke='%233ee0b4' stroke-opacity='.28' stroke-width='1'%3E%3Cpath d='M20 30L90 60L160 25M90 60L70 140L150 120L160 25M70 140L20 190M150 120L200 180M90 60L150 120'/%3E%3C/g%3E%3Cg fill='%233ee0b4'%3E%3Ccircle cx='20' cy='30' r='2.5'/%3E%3Ccircle cx='90' cy='60' r='3.5'/%3E%3Ccircle cx='160' cy='25' r='2.5'/%3E%3Ccircle cx='70' cy='140' r='3'/%3E%3Ccircle cx='150' cy='120' r='4'/%3E%3Ccircle cx='20' cy='190' r='2'/%3E%3Ccircle cx='200' cy='180' r='2.5'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 220px 220px;
+  opacity: .5; animation: pt-ai-drift 60s linear infinite;
+}
+.pt-sig-chatgpt-ai .pt-bgl::after {
+  background:
+    linear-gradient(180deg, transparent 0 48%, rgba(62, 224, 180, .16) 50%, transparent 52% 100%) 0 0 / 100% 900px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='340' height='300' fill='none'%3E%3Cg stroke='%23d9fff3' stroke-opacity='.14'%3E%3Cpath d='M40 60L200 40L300 140L180 250L60 200Z M200 40L180 250'/%3E%3C/g%3E%3Cg fill='%23d9fff3' fill-opacity='.55'%3E%3Ccircle cx='40' cy='60' r='2'/%3E%3Ccircle cx='200' cy='40' r='2'/%3E%3Ccircle cx='300' cy='140' r='2.5'/%3E%3Ccircle cx='180' cy='250' r='2'/%3E%3Ccircle cx='60' cy='200' r='1.5'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 340px 300px;
+  animation: pt-ai-scan 9s linear infinite, pt-ai-drift-near 40s linear infinite;
+}
+@keyframes pt-ai-drift { to { transform: translate3d(220px, 220px, 0); } }
+@keyframes pt-ai-drift-near { to { background-position: 0 0, -340px 300px; } }
+@keyframes pt-ai-scan { from { background-position: 0 -900px, 0 0; } to { background-position: 0 900px, -340px 300px; } }
+
+/* Cards: dark glass with a glowing circuit edge, a trace along the top and a node lit in the corner. */
+.pt-sig-chatgpt-ai .profile-card, .pt-sig-chatgpt-ai .psec {
+  border: 1px solid transparent;
+  background: linear-gradient(180deg, rgba(8, 34, 27, .82), rgba(3, 16, 12, .86)) padding-box, var(--ai-edge) border-box;
+  box-shadow: 0 10px 34px -14px rgba(16, 163, 127, .55), inset 0 1px 0 rgba(217, 255, 243, .18), inset 0 0 30px rgba(16, 163, 127, .08);
+  backdrop-filter: blur(6px); position: relative;
+}
+.pt-sig-chatgpt-ai .psec::before {
+  content: ''; position: absolute; top: 0; left: 14px; right: 14px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--ai-2) 20%, transparent 21% 38%, var(--ai-3) 50%, transparent 62% 79%, var(--ai-2) 80%, transparent);
+  background-size: 200% 100%; animation: pt-ai-trace 6s linear infinite;
+}
+@keyframes pt-ai-trace { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.pt-sig-chatgpt-ai .psec::after {
+  content: ''; position: absolute; top: 8px; right: 10px; width: 16px; height: 16px; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%233ee0b4'%3E%3Cpath d='M12 1l2.4 7.6L22 11l-7.6 2.4L12 21l-2.4-7.6L2 11l7.6-2.4z'/%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 0 4px rgba(62, 224, 180, .9)); animation: pt-ai-blink 3.2s ease-in-out infinite;
+}
+@keyframes pt-ai-blink { 0%, 100% { opacity: .35; transform: scale(.85) rotate(0deg); } 50% { opacity: 1; transform: scale(1.1) rotate(45deg); } }
+
+/* Banner: a binary rain of faint 0s and 1s with a bright line reading across it. */
+.pt-sig-chatgpt-ai .profile-banner::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: .35;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80'%3E%3Cg fill='%233ee0b4' font-family='monospace' font-size='11'%3E%3Ctext x='4' y='14'%3E01%3C/text%3E%3Ctext x='40' y='30'%3E1%3C/text%3E%3Ctext x='70' y='12'%3E0110%3C/text%3E%3Ctext x='18' y='52'%3E10%3C/text%3E%3Ctext x='88' y='46'%3E0%3C/text%3E%3Ctext x='52' y='70'%3E101%3C/text%3E%3C/g%3E%3C/svg%3E") 0 0 / 120px 80px;
+  animation: pt-ai-rain 12s linear infinite;
+}
+.pt-sig-chatgpt-ai .profile-banner::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  background: linear-gradient(90deg, transparent 0 40%, rgba(217, 255, 243, .28) 50%, transparent 60%) 0 0 / 300% 100% no-repeat;
+  animation: pt-ai-read 5s ease-in-out infinite;
+}
+@keyframes pt-ai-rain { to { background-position: 0 160px; } }
+@keyframes pt-ai-read { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+
+/* The name glows and ends in a blinking typing cursor; the picture has nodes orbiting it on a dashed ring. */
+.pt-sig-chatgpt-ai .profile-name { filter: drop-shadow(0 0 8px rgba(62, 224, 180, .6)); }
+.pt-sig-chatgpt-ai .profile-name::after { content: '\258D'; margin-left: 2px; color: var(--ai-2); -webkit-text-fill-color: var(--ai-2); animation: pt-ai-cursor 1s steps(1) infinite; }
+@keyframes pt-ai-cursor { 50% { opacity: 0; } }
+.pt-sig-chatgpt-ai .profile-head .pavatar::before {
+  content: ''; position: absolute; inset: -16px; border-radius: 50%; pointer-events: none; z-index: 0;
+  border: 1px dashed rgba(62, 224, 180, .55);
+  background:
+    radial-gradient(circle at 50% 0%, var(--ai-3) 0 3px, transparent 4px),
+    radial-gradient(circle at 100% 50%, var(--ai-2) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 15% 85%, var(--ai-2) 0 2px, transparent 3px);
+  animation: pt-ai-orbit 14s linear infinite; filter: drop-shadow(0 0 4px rgba(62, 224, 180, .9));
+}
+@keyframes pt-ai-orbit { to { transform: rotate(360deg); } }
+
+/* Buttons and chips in the account's green. */
+.pt-sig-chatgpt-ai .btn-primary { background: linear-gradient(135deg, #3ee0b4, #10a37f); color: #02130d; border-color: rgba(217, 255, 243, .6); box-shadow: 0 0 16px -4px rgba(62, 224, 180, .8); }
+.pt-sig-chatgpt-ai .badge { border-color: rgba(62, 224, 180, .5); color: var(--ai-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-sig-chatgpt-ai .pt-bgl::before, .pt-sig-chatgpt-ai .pt-bgl::after, .pt-sig-chatgpt-ai .psec::before, .pt-sig-chatgpt-ai .psec::after,
+  .pt-sig-chatgpt-ai .profile-banner::before, .pt-sig-chatgpt-ai .profile-banner::after, .pt-sig-chatgpt-ai .profile-name::after,
+  .pt-sig-chatgpt-ai .profile-head .pavatar::before { animation: none; }
+}

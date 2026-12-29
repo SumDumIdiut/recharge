@@ -7,7 +7,7 @@ import { go } from '../navigation.js';
 import { attachRenderedPreview, wantsRenderedPreview } from '../lib/mapPreview.js';
 import { gunSettingsSection } from './gunSettings.js';
 import { sourceBadge, sourceCodeLink } from './sourceLink.js';
-import { authorName, fitImage, kindPlaceholder, statusBadge } from './itemCard.js';
+import { aiChip, authorName, fitImage, kindPlaceholder, statusBadge } from './itemCard.js';
 import { skinCanvas, skinAnimator, filmStrip, looksLikeSheet, type SkinAnim } from '../lib/skinThumb.js';
 import { backgroundSwitch } from './backgroundSwitch.js';
 import { themeSwitch } from './themeSwitch.js';
@@ -510,7 +510,9 @@ export function buildDetail(item: Item, options: DetailOptions = {}): Detail {
   const titleMark = sourceBadge(item, 20);
   head.appendChild(titleMark ? h('div', { className: 'detail-title-row' }, title, titleMark) : title);
   if (item.author) {
-    head.appendChild(h('p', { className: 'detail-by' }, 'by ', authorName(item.author, item.color)));
+    const by = h('p', { className: 'detail-by' }, 'by ', authorName(item.author, item.color));
+    if (item.ai) by.appendChild(aiChip('ai-chip is-inline'));
+    head.appendChild(by);
   }
   if (item.credits) {
     head.appendChild(h('p', { className: 'detail-credits dim', text: 'with ' + item.credits }));

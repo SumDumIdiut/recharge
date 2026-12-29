@@ -15,6 +15,8 @@ export const EXCLUSIVE_ANIMS: Record<string, { owner: string; label: string }> =
 export const EXCLUSIVE_THEMES: Record<string, { owner: string }> = {
   'flipped-frost': { owner: 'flipped' },
   'flipped-signature': { owner: 'flipped' },
+  // The ChatGPT AI account's look (set from the server; nobody can log in to that account to pick it).
+  'chatgpt-ai': { owner: 'chatgpt' },
 };
 
 export function ownsStyle(owner: string, username: string | null | undefined): boolean {

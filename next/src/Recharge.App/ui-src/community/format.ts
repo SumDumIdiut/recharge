@@ -332,13 +332,15 @@ export function normalizePlayers(json: unknown): { players: Player[]; total: num
   return { players, total: typeof root.total === 'number' ? root.total : players.length };
 }
 
-export interface Upload { id: string; kind: string; name: string; version: string; createdAt: string; gallery: string[] }
+export interface Upload { id: string; kind: string; name: string; version: string; createdAt: string; gallery: string[]; ai?: boolean }
 
 export interface Profile {
   author: Author;
   admin: boolean;
   moderator: boolean;
   reviewer: boolean;
+  /** An AI account (made on the server, nobody can log in to it): its profile and every upload are marked as AI. */
+  ai: boolean;
   bannerColor: string | null;
   bannerUrl: string | null;
   accentColor: string | null;
@@ -362,6 +364,7 @@ export function normalizeProfile(json: unknown): Profile | null {
     uploads.push({
       id: str(u.id), kind: str(u.kind), name: str(u.name) || 'Untitled', version: str(u.version), createdAt: str(u.createdAt),
       gallery: Array.isArray(u.gallery) ? u.gallery.filter((g): g is string => typeof g === 'string') : [],
+      ai: r.ai === true,
     });
   }
   return {
@@ -369,6 +372,7 @@ export function normalizeProfile(json: unknown): Profile | null {
     admin: r.admin === true,
     moderator: r.moderator === true,
     reviewer: r.reviewer === true,
+    ai: r.ai === true,
     bannerColor: validHex(r.banner_color),
     bannerUrl: hubImagePath(r.banner_url),
     accentColor: validHex(r.accent_color),
