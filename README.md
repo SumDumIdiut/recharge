@@ -33,7 +33,7 @@ One small file, picked for your system. Run it once and it installs itself, down
 
 Recharge drives **RechargeLoader**, a small mod-loading framework that patches a single call into the game's own compiled code (`Assembly-CSharp.dll`) — no BepInEx, no injector. The patched game loads each mod's DLL from `<Game>/Recharge/Mods`. The desktop app itself is a .NET host that renders its UI in a web view (WebView2 on Windows, WebKitGTK on Linux) and talks to the community hub for the library, accounts and social features.
 
-See [`loader/`](loader) for the loader and the `ModApi` your mods build against.
+The loader and the `Recharge.ModApi` your mods build against live in [`next/src/`](next/src); mod author docs are in [`docs/modding/`](docs/modding).
 
 ## Writing a mod
 
@@ -41,7 +41,7 @@ Mods are small .NET assemblies that reference `Recharge.ModApi`. The quickest st
 
 | Repository | Contains |
 |---|---|
-| [recharge-mods](https://github.com/SumDumIdiut/recharge-mods) | Example mods (multiplayer, physics, TAS tool, …) and a `_template` to start from |
+| [recharge-mods](https://github.com/SumDumIdiut/recharge-mods) | Example mods (Gun, Example Mod) and a `_template` to start from |
 | [recharge-dotnet](https://github.com/SumDumIdiut/recharge-dotnet) | DOTnet, online multiplayer |
 | [recharge-maps](https://github.com/SumDumIdiut/recharge-maps) | Navigator |
 | [recharge-skins](https://github.com/SumDumIdiut/recharge-skins) | Skinmod, with a ready-made `skin-template` |

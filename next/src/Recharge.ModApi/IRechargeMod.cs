@@ -7,7 +7,7 @@ namespace Recharge.ModApi
     /// non-abstract class implementing this interface must exist in a mod's
     /// entry assembly - <c>RechargeLoaderBootstrap</c> finds it by scanning
     /// the assembly's types via reflection, so there's nothing else to
-    /// register. See loader/docs/creating-a-mod.md for a full walkthrough.
+    /// register. See docs/modding/creating-a-mod.md in the Recharge repo for a full walkthrough.
     /// </summary>
     public interface IRechargeMod
     {

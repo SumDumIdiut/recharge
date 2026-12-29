@@ -7,7 +7,7 @@ namespace Recharge.ModApi
     /// The one loader-provided entry point a mod's <see cref="IRechargeMod.OnLoad"/>
     /// receives. Everything else (scene objects, SceneManager, coroutines)
     /// is reached through ordinary Unity APIs from there, not through this
-    /// interface. See loader/docs/api-reference.md for the full reference.
+    /// interface. See docs/modding/api-reference.md in the Recharge repo for the full reference.
     /// </summary>
     public interface IRechargeHost
     {

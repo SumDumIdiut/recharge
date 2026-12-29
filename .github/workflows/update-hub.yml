@@ -3,10 +3,7 @@ name: Publish to update hub
 # Builds the app for windows-x64 and linux-x64 and publishes it to the update hub with tools/publish-update.mjs. master -> stable, dev -> beta.
 # Both channels now ship Recharge, the .NET rewrite whose source lives in next/ (synced from the recharge-next tree by its tools/sync-to-recharge.sh):
 # dotnet publish self-contained for each platform + the built UI, assembled by tools/build-next-dir.sh. Its manifest version is the csproj Version
-# without a trailing ".0" (0.1.0 -> "0.1"); the build number is this workflow's run number, as always. (The old Tauri app build job is retired but kept
-# dormant below for reference.) Note for the launcher: a beta install takes whichever of the beta and stable manifests has the HIGHER build number.
-#
-# Runs alongside the legacy autorelease.yml / release.yml until every install has migrated to the launcher.
+# without a trailing ".0" (0.1.0 -> "0.1"); the build number is this workflow's run number, as always. Note for the launcher: a beta install takes whichever of the beta and stable manifests has the HIGHER build number.
 #
 # REQUIRED REPO SECRET:  UPDATE_KEY   - must equal the UPDATE_KEY env var of the hub (recharge-hub).
 # Optional repo variable: UPDATE_BASE - hub base URL, default https://codecade.co.za/recharge
@@ -22,19 +19,10 @@ on:
   push:
     branches: [master, dev]
     paths:
-      - 'app/**'
-      # Amplifier-only pushes are published by amp-hub.yml and must not cut a Recharge version. GitHub evaluates paths
-      # patterns in order, a later "!" pattern un-matches files an earlier pattern matched; the push runs only if at
-      # least one changed file still matches. So a push touching only app/src/maps/** is skipped, while one that also
-      # touches anything else under app/** (or loader/, ...) still runs. Keep this "!" line right after 'app/**'.
-      - '!app/src/maps/**'
-      - 'loader/**'
-      - 'electron/**'
+      - 'versions/**'
       - 'next/**'
-      - 'content/**'
       - 'launcher/**'
       - 'tools/publish-update.mjs'
-      - 'tools/build-update-dir.*'
       - 'tools/build-next-dir.sh'
       - '.github/workflows/update-hub.yml'
 
@@ -63,7 +51,6 @@ jobs:
           DISPATCH_LAUNCHER: ${{ github.event.inputs.launcher }}
         run: |
           set -euo pipefail
-          base=$(python3 -c "import json; print(json.load(open('app/src/version.json'))['version'])")
           product=next
           # Recharge: the csproj Version, "0.1.0" published as "0.1". Both channels ship the .NET Recharge now.
           version=$(python3 - <<'PY'
@@ -80,7 +67,7 @@ jobs:
           else
             echo "only master and dev publish (ref ${{ github.ref_name }})" >&2; exit 1
           fi
-          api=$(python3 -c "import json; print(json.load(open('app/live.json'))['apiLevel'])")
+          api=$(python3 -c "import json; print(json.load(open('versions/live.json'))['apiLevel'])")
           lv=$(sed -n 's/^version = "\(.*\)"/\1/p' launcher/Cargo.toml | head -1)
           pub=false
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
@@ -93,112 +80,6 @@ jobs:
           { echo "channel=$channel"; echo "version=$version"; echo "api_level=$api"; echo "launcher_version=$lv"; echo "publish_launcher=$pub"; echo "product=$product"; } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
-  # Old app (master/stable).
-  build:
-    needs: prepare
-    if: needs.prepare.outputs.product == 'app'
-    strategy:
-      # Each platform runs to the end so one failure doesn't hide the other's result (publish still needs both).
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ubuntu-22.04
-            name: linux-x64
-          - platform: windows-latest
-            name: windows-x64
-    runs-on: ${{ matrix.platform }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Stamp the version
-        shell: bash
-        env:
-          NEW: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          sed -i -E '4s/"version": *"[^"]*"/"version": "'"$NEW"'"/' app/package.json app/src-tauri/tauri.conf.json
-          sed -i -E '3s/^version = ".*"/version = "'"$NEW"'"/' app/src-tauri/Cargo.toml
-          perl -0pi -e 's/(name = "recharge"\nversion = ")[^"]*"/$1$ENV{NEW}"/' app/src-tauri/Cargo.lock
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc   # no-op on the Windows runner, keeps the step identical
-
-      - name: Install Linux build dependencies
-        if: matrix.name == 'linux-x64'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: lts/*
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-
-      - name: Install ilspycmd (bundled decompiler tool)
-        shell: bash
-        run: |
-          dotnet tool install ilspycmd --version 11.1.0.9782 --tool-path .ilspycmd-install-tmp  # pinned: 11.2 changed the package layout and broke the copy below
-          mkdir -p loader/tools/ilspycmd
-          dll=$(find .ilspycmd-install-tmp/.store -name ilspycmd.dll | head -1)
-          [ -n "$dll" ] || { echo "ilspycmd.dll not found in the installed tool" >&2; exit 1; }
-          src=$(dirname "$dll")
-          cp -r "$src"/* loader/tools/ilspycmd/
-          rm -rf .ilspycmd-install-tmp
-
-      # The Windows code (registry, shortcuts, uninstaller) first compiles here: run the checks before the long release builds.
-      - name: Check Windows target (launcher; the app's release build below is the real compile)
-        if: matrix.name == 'windows-x64'
-        shell: bash
-        run: |
-          cargo check --manifest-path launcher/Cargo.toml --target x86_64-pc-windows-msvc
-
-      - name: Build the launcher
-        shell: bash
-        run: cargo build --release --manifest-path launcher/Cargo.toml
-
-      - name: Install frontend dependencies
-        working-directory: app
-        run: npm install
-
-      - name: Build the app (no installer bundle)
-        working-directory: app
-        shell: bash
-        env:
-          RECHARGE_BUILD_SHA: ${{ github.sha }}
-        run: npm run tauri build -- --no-bundle
-
-      - name: Assemble the platform dir (Linux)
-        if: matrix.name == 'linux-x64'
-        run: |
-          bash tools/build-update-dir.sh --platform linux-x64 --out dist/linux-x64
-          # tar keeps the exec bits through the artifact upload
-          tar -C dist -czf dist/linux-x64.tar.gz linux-x64
-          mkdir -p dist/launcher
-          cp launcher/target/release/recharge-launcher dist/launcher/recharge
-
-      - name: Assemble the platform dir (Windows)
-        if: matrix.name == 'windows-x64'
-        shell: pwsh
-        run: |
-          tools/build-update-dir.ps1 -Platform windows-x64 -Out dist/windows-x64
-          New-Item -ItemType Directory -Force dist/launcher | Out-Null
-          Copy-Item launcher/target/release/recharge-launcher.exe dist/launcher/Recharge.exe
-          Compress-Archive -Path dist/windows-x64 -DestinationPath dist/windows-x64.zip
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: update-${{ matrix.name }}
-          path: |
-            dist/linux-x64.tar.gz
-            dist/windows-x64.zip
-            dist/launcher/*
-          if-no-files-found: error
-
-  # Recharge (dev/beta): next/ is the recharge-next source tree.
   build-next:
     needs: prepare
     if: needs.prepare.outputs.product == 'next'
@@ -271,9 +152,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [prepare, build, build-next]
-    # Whichever build job ran must have succeeded; the other one is skipped.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build.result != 'failure' && needs.build-next.result != 'failure' && (needs.build.result == 'success' || needs.build-next.result == 'success') }}
+    needs: [prepare, build-next]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-next.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

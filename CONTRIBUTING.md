@@ -17,7 +17,7 @@ map of the repo and how a change becomes a release.
   [recharge-mods](https://github.com/SumDumIdiut/recharge-mods),
   [recharge-maps](https://github.com/SumDumIdiut/recharge-maps),
   [recharge-skins](https://github.com/SumDumIdiut/recharge-skins).
-  See [`loader/docs/creating-a-mod.md`](loader/docs/creating-a-mod.md).
+  See [`docs/modding/creating-a-mod.md`](docs/modding/creating-a-mod.md).
 - **Work on the app, loader, launcher or tooling** — read on.
 
 ## Before you move files around
@@ -28,8 +28,7 @@ reference before moving or renaming anything in them, and update them all:**
 - **`next/`** is a synced mirror of the canonical `recharge-next` tree. **Do
   not move, rename, or restructure anything inside it** — its layout must stay
   byte-for-byte compatible with the sync. Make app changes in `recharge-next`.
-- **`app/`, `loader/`, `launcher/`, `installer/`, `content/`, `electron/`,
-  `tools/`, `.github/`** are referenced by CI (`.github/workflows/*.yml`) and
+- **`versions/`, `launcher/`, `installer/`, `tools/`, `.github/`** are referenced by CI (`.github/workflows/*.yml`) and
   the build scripts. Treat their paths as an API.
 
 ## Branches and releases
@@ -53,7 +52,6 @@ Each component builds on its own; you rarely need the whole thing at once.
 | Component | Toolchain | Notes |
 |---|---|---|
 | App (`next/`) | .NET 10 + Node | `node next/tools/build-ui.mjs`, then `dotnet publish next/src/Recharge.App`. The app's own Settings tab can build & install the loader for you. |
-| Loader (`loader/`) | .NET + PowerShell | `pwsh loader/build-loader.ps1 -GameDir "<path to the game>"`. |
 | Launcher (`launcher/`) | Rust | `cargo build --release --manifest-path launcher/Cargo.toml`. |
 
 CI does the real, reproducible builds — see `.github/workflows/update-hub.yml`
