@@ -4,13 +4,14 @@
  * message. A zone is centred on its anchor cell; its size and any marker offset are in level units, exactly as the old editor kept them.
  * It saves as the same `trigger` object the old editor's triggerJson wrote.
  *
- * Not ported: the base level's own triggers (the new editor has no base level), the music / image file library (a media trigger
- * picks the game's tracks and "the level's own" background; a custom image already in a file is kept), and "group starts hidden".
+ * Not ported: the base level's own triggers (the new editor has no base level), the music file library (a music trigger picks
+ * the game's tracks; a background trigger picks "the level's own" or one of the map's uploaded images), and "group starts hidden".
  */
 import type { AmpMap } from '../core/map.js';
 import { eachLayer } from '../core/layers.js';
 import { CELL, parseKey, type Json } from '../core/types.js';
 import type { JsonSink } from './sink.js';
+import { activeImages } from '../images.js';
 import { ampLayer, boolOption, numberOption, selectOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
 import { TRADE_TRIGGERS, signalName } from './trade.js';
 
@@ -183,11 +184,19 @@ export const triggers: ContentType = {
     if (k === 'media' || k === 'background') {
       if (k === 'media') out.push({ ...selectOption('music', 'Music', '', MUSIC_CHOICES), get: (v) => norm(v).music ?? '', set: (v, x) => { const { music: _m, ...rest } = norm(v); return String(x) ? { ...rest, music: String(x) } : rest; } });
       const custom = typeof t.background === 'object';
+      // The map's own images (uploaded with "+ Add image" in the Images palette) can be switched to; one the map no longer lists is kept as "Image from the file".
+      const mapImages = activeImages().map((i) => i.name);
+      const listed = custom && mapImages.includes((t.background as Background).image);
       out.push({
-        key: 'background', label: 'Background', type: 'select', hint: 'The level has no image library here: pick the level\'s own, or leave it.',
-        choices: [{ value: '', label: 'No change' }, { value: 'level', label: "The level's own" }, ...(custom ? [{ value: 'custom', label: 'Image from the file' }] : [])],
-        get: (v) => { const b = norm(v).background; return !b ? '' : b === 'level' ? 'level' : 'custom'; },
-        set: (v, x) => { const { background: b, ...rest } = norm(v); const s = String(x); return s === 'level' ? { ...rest, background: 'level' } : s === 'custom' && b ? { ...rest, background: b } : rest; },
+        key: 'background', label: 'Background', type: 'select', hint: 'Switch to the level\'s own background or to one of this map\'s images. Add images with "+ Add image" in the Images palette.',
+        choices: [{ value: '', label: 'No change' }, { value: 'level', label: "The level's own" }, ...mapImages.map((n) => ({ value: 'img:' + n, label: 'Image: ' + n })), ...(custom && !listed ? [{ value: 'custom', label: 'Image from the file' }] : [])],
+        get: (v) => { const b = norm(v).background; return !b ? '' : b === 'level' ? 'level' : activeImages().some((i) => i.name === b.image) ? 'img:' + b.image : 'custom'; },
+        set: (v, x) => {
+          const { background: b, ...rest } = norm(v); const s = String(x);
+          if (s === 'level') return { ...rest, background: 'level' };
+          if (s.startsWith('img:')) return { ...rest, background: { ...(typeof b === 'object' ? b : {}), image: s.slice(4) } };
+          return s === 'custom' && b ? { ...rest, background: b } : rest;
+        },
       });
       if (custom) {
         const bg = (v: unknown): Background => (norm(v).background as Background);

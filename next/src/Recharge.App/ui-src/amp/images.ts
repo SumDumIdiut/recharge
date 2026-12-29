@@ -88,11 +88,22 @@ export async function addImageFile(map: AmpMap, file: File): Promise<ImageAsset>
   return asset;
 }
 
-/** Remove an image and any placements that used it (across every editor layer). */
+/** Remove an image, any placements that used it (across every editor layer) and any background trigger switching to it. */
 export function removeImage(map: AmpMap, name: string): void {
   map.images = map.images.filter((i) => i.name !== name);
   for (const [id, data] of Object.entries(map.layers)) {
     if (contentLayerOf(id) !== IMAGES) continue;
     for (const [k, v] of [...data]) if ((v as { img?: string } | undefined)?.img === name) map.set(id, k, undefined);
+  }
+  // background triggers that switched to it go back to "No change"
+  for (const [id, data] of Object.entries(map.layers)) {
+    if (contentLayerOf(id) !== 'triggers') continue;
+    for (const [k, v] of [...data]) {
+      const t = v as { background?: unknown } | undefined;
+      if (t && typeof t.background === 'object' && (t.background as { image?: string } | null)?.image === name) {
+        const { background: _b, ...rest } = t as Record<string, unknown>;
+        map.set(id, k, rest);
+      }
+    }
   }
 }
