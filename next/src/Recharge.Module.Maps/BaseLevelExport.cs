@@ -73,6 +73,19 @@ internal static class BaseLevelExport
             ["tileLayers"] = layers,
             ["groups"] = new JArray(new JObject { ["objects"] = objects }),
         };
+        // The forest moss has its own 64-unit grid. Its cell coordinates are
+        // relative to a different origin than the 32-unit ground grid.
+        if (refTm != null && best.TryGetValue("moss", out var moss))
+        {
+            var origin = moss.tm.CellToWorld(Vector3Int.zero);
+            var right = moss.tm.CellToWorld(Vector3Int.right) - origin;
+            var up = moss.tm.CellToWorld(Vector3Int.up) - origin;
+            if ((right - new Vector3(64f, 0f, 0f)).sqrMagnitude < 0.01f && (up - new Vector3(0f, 64f, 0f)).sqrMagnitude < 0.01f)
+            {
+                var offset = origin - refTm.CellToWorld(Vector3Int.zero);
+                doc["nativeMossOrigin"] = new JArray(offset.x, offset.y);
+            }
+        }
 
         var outPath = Path.Combine(MapPaths.MapsDir, "basemap-v2.json");
         File.WriteAllText(outPath, doc.ToString(Formatting.None));

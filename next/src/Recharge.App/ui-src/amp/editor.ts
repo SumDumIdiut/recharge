@@ -16,7 +16,8 @@ import { onMossLoaded } from './moss-art.js';
 import { onVineLoaded } from './vine-art.js';
 import { onCourseArtLoaded } from './course-view.js';
 import { onImageLoaded, setActiveImageMap } from './images.js';
-import { Camera } from './core/camera.js';
+import { Camera, MIN_ZOOM } from './core/camera.js';
+import { isBaseLevelExport } from './content/nativeTiles.js';
 import { History } from './core/history.js';
 import type { AmpMap } from './core/map.js';
 import { parseKey, type Cell } from './core/types.js';
@@ -289,6 +290,7 @@ export class AmpEditor {
   fit(): void {
     this.camera.width = this.canvas.clientWidth || this.camera.width;
     this.camera.height = this.canvas.clientHeight || this.camera.height;
+    this.camera.minZoom = isBaseLevelExport(this.map.raw) ? 0.005 : MIN_ZOOM;
     const b = mapBounds(this.map);
     if (!b) { this.camera.x = 0; this.camera.y = 160; this.camera.zoom = 1.5; } else this.camera.fitCells(b.x0, b.y0, b.x1, b.y1 + 4);
     this.redraw();

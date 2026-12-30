@@ -58,7 +58,7 @@ export function isConsumedObject(o: unknown): boolean {
 }
 
 /** The quarter turns (counter-clockwise) a 2x2 matrix makes, or 0 when it is not a plain turn. */
-export function quarterTurnsOf(m: number[]): number {
+export function quarterTurnsOf(m: readonly number[]): number {
   for (let q = 0; q < 4; q++) {
     const a = (q * Math.PI) / 2;
     const c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a));

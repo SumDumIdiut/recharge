@@ -12,6 +12,7 @@ import { AmpMap } from './core/map.js';
 import { contentLayerOf, type EditorLayer } from './core/layers.js';
 import { CELL, type Json } from './core/types.js';
 import { isConsumedObject } from './core/foreign.js';
+import { isBaseLevelExport, NATIVE_TILES, readNativeTiles, untouchedBaseLayers } from './content/nativeTiles.js';
 import { BACKDROPS } from './backdrop.js';
 
 export { CELL, cellKey, parseKey } from './core/types.js';
@@ -60,7 +61,8 @@ export function emptyMap(name = 'Untitled map'): AmpMap { return new AmpMap(name
  */
 export function toMapJson(map: AmpMap): Json {
   const raw: Json = map.raw ? (JSON.parse(JSON.stringify(map.raw)) as Json) : {};
-  const sink = new JsonSink();
+  const native = isBaseLevelExport(raw);
+  const sink = new JsonSink(native && Array.isArray(raw.mats) ? raw.mats as number[][] : []);
   for (const c of CONTENT) c.toJson(map, sink);
 
   const out: Json = { formatVersion: 1, ...raw, name: map.name, description: map.description };
@@ -76,7 +78,7 @@ export function toMapJson(map: AmpMap): Json {
   out.music = raw.music ?? 'level';
   out.background = raw.background ?? 'level';
   const { layers, mats } = sink.tileLayers();
-  out.tileLayers = layers;
+  out.tileLayers = native ? [...untouchedBaseLayers(raw), ...layers] : layers;
   out.mats = mats;
   out.startZone = typeof raw.startZone === 'number' ? raw.startZone : 0;
 
@@ -102,15 +104,16 @@ export function toMapJson(map: AmpMap): Json {
   // every data layer as [key, value] pairs, sorted so the same map always writes the same file
   const ampLayers: Record<string, Array<[string, unknown]>> = {};
   for (const [id, data] of Object.entries(map.layers)) {
-    if (data.size === 0) continue;
+    if (data.size === 0 || contentLayerOf(id) === NATIVE_TILES) continue;
     ampLayers[id] = [...data.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   }
-  out.amp = { version: FORMAT, layerDefs: map.layerDefs, backdrop: map.backdrop, parallax: map.parallax, ...(map.hiddenGroups.length ? { hiddenGroups: map.hiddenGroups } : {}), ...(Object.keys(sink.nodeDefs).length ? { nodeDefs: sink.nodeDefs } : {}), layers: ampLayers };
+  out.amp = { version: FORMAT, layerDefs: map.layerDefs, backdrop: map.backdrop, parallax: map.parallax, ...(native ? { nativeTiles: true } : {}), ...(map.hiddenGroups.length ? { hiddenGroups: map.hiddenGroups } : {}), ...(Object.keys(sink.nodeDefs).length ? { nodeDefs: sink.nodeDefs } : {}), layers: ampLayers };
   return out;
 }
 
 /** Read a map file back. A file with no `amp` block (made elsewhere) loads the ground tiles it names. */
 export function fromMapJson(json: Json): AmpMap {
+  const native = isBaseLevelExport(json);
   const map = new AmpMap(typeof json.name === 'string' ? json.name : 'Untitled map');
   map.description = typeof json.description === 'string' ? json.description : '';
   map.raw = json;
@@ -132,7 +135,10 @@ export function fromMapJson(json: Json): AmpMap {
       for (const [k, v] of pairs) data.set(k, v);
     }
   } else {
-    for (const c of CONTENT) c.fromJson(json, map);
+    for (const c of CONTENT) {
+      if (native && ['blocks', 'spikes', 'vines', 'arrows'].includes(c.id)) continue;
+      c.fromJson(json, map);
+    }
     // what the content types turned into cells is written back from those cells, so drop it from the file's own object list
     // (kept, a deleted tile or sign would come back on the next save, and the rest would be written twice)
     const group = Array.isArray(json.groups) ? (json.groups[0] as Json | undefined) : undefined;
@@ -140,6 +146,7 @@ export function fromMapJson(json: Json): AmpMap {
       map.raw = { ...json, groups: [{ ...group, objects: (group.objects as unknown[]).filter((o) => !isConsumedObject(o)) }, ...(json.groups as Json[]).slice(1)] };
     }
   }
+  if (native) readNativeTiles(json, map);
   return map;
 }
 

@@ -6,6 +6,7 @@ import { BLOCK_TILEMAPS, foreignTiles } from '../core/foreign.js';
 import { TILESETS, quarterTileName, resolveCell, tileSet, joinGroup, type Resolved } from '../tiling.js';
 import { drawResolved } from '../tileart.js';
 import { mossCovers } from './moss.js';
+import { nativeSolidAt } from './nativeTiles.js';
 import { IDENTITY, type JsonSink } from './sink.js';
 import { ampLayer, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
 
@@ -44,7 +45,7 @@ export function solidAt(map: AmpMap, x: number, y: number): boolean {
     const id = data.get(key) as string | undefined;
     if (id !== undefined && !WALK_THROUGH.has(tileSet(id).tilemap)) return true;
   }
-  return mossCovers(map, x, y);
+  return nativeSolidAt(map, key) || mossCovers(map, x, y);
 }
 
 const setChoices = TILESETS.map((t) => ({ value: t.id, label: t.label }));

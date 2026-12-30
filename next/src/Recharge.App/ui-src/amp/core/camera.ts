@@ -8,6 +8,7 @@ export class Camera {
   x = 0;
   y = 160;
   zoom = 1.5;
+  minZoom = MIN_ZOOM;
   width = 800;
   height = 600;
 
@@ -26,13 +27,13 @@ export class Camera {
   /** Zoom by a factor keeping the level point under (sx, sy) where it is. */
   zoomAt(factor: number, sx: number, sy: number): void {
     const [bx, by] = this.toLevel(sx, sy);
-    this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.zoom * factor));
+    this.zoom = Math.min(MAX_ZOOM, Math.max(this.minZoom, this.zoom * factor));
     this.x = bx - (sx - this.width / 2) / this.zoom;
     this.y = by + (sy - this.height / 2) / this.zoom;
   }
   /** Frame a rectangle of cells (x1/y1 exclusive) with a margin of cells. */
   fitCells(x0: number, y0: number, x1: number, y1: number, margin = 3): void {
-    this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(this.width / ((x1 - x0 + margin) * CELL), this.height / ((y1 - y0 + margin) * CELL))));
+    this.zoom = Math.min(MAX_ZOOM, Math.max(this.minZoom, Math.min(this.width / ((x1 - x0 + margin) * CELL), this.height / ((y1 - y0 + margin) * CELL))));
     this.x = ((x0 + x1) / 2) * CELL;
     this.y = ((y0 + y1) / 2) * CELL;
   }

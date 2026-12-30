@@ -23,7 +23,7 @@ export const paint: Tool = {
     if (api.state.content === 'arrows') return arrowTool.overlay?.(api, ctx, hover);
     if (!hover) return;
     const content = contentById(api.state.content);
-    const area = content?.bounds?.(hover.x, hover.y, api.state.draft) ?? content?.outline?.(hover.x, hover.y);
+    const area = content?.bounds?.(hover.x, hover.y, api.state.draft) ?? content?.outline?.(hover.x, hover.y, api.map);
     if (area) outlineArea(ctx, api.camera, area);
     else highlightCells(ctx, api.camera, footprint(hover, brushSize(api)));
   },

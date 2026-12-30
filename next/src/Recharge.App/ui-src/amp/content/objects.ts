@@ -1,8 +1,9 @@
 /** Placeable things: a spring, a checkpoint, a sign. One per cell; they save as the game's own object types. */
 import type { AmpMap } from '../core/map.js';
-import { eachLayer } from '../core/layers.js';
+import { addLayer, dataLayer, eachLayer } from '../core/layers.js';
 import { CELL, cellKey, parseKey, type Json } from '../core/types.js';
 import { foreignObjects } from '../core/foreign.js';
+import { isBaseLevelExport } from './nativeTiles.js';
 import type { JsonSink } from './sink.js';
 import { courseById, courses } from './coursedata.js';
 import { ampLayer, groupOption, numberOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
@@ -157,6 +158,7 @@ export const objects: ContentType = {
     if (pairs) { for (const [k, v] of pairs) if (v && typeof v === 'object' && ['spring', 'checkpoint', 'courseCheckpoint', 'sign'].includes((v as PlacedObject).t)) map.layer(OBJECTS).set(k, v); return; }
     // a map made elsewhere: its signs, springs and checkpoints, each in the cell the save would put it back in
     const data = map.layer(OBJECTS);
+    const overlaps: Array<Map<string, unknown>> = [];
     const rgbHex = (c: unknown): string | undefined => Array.isArray(c) && c.length >= 3 ? '#' + c.slice(0, 3).map((n) => Math.round(Math.max(0, Math.min(1, +n || 0)) * 255).toString(16).padStart(2, '0')).join('') : undefined;
     const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
     for (const o of foreignObjects(json)) {
@@ -176,6 +178,18 @@ export const objects: ContentType = {
       }
       if (!v) continue;
       const cx = Math.round((x - CELL / 2) / CELL), cy = Math.round((y - LIFT[v.t]) / CELL);
+      const key = cellKey(cx, cy);
+      if (isBaseLevelExport(json) && data.has(key)) {
+        // Native signs can share a tile with a checkpoint or spring.
+        // Another editor layer lets both keep the original position.
+        let target = overlaps.find((layer) => !layer.has(key));
+        if (!target) {
+          target = map.layer(dataLayer(OBJECTS, addLayer(map, 'Overlapping objects', 'main').id));
+          overlaps.push(target);
+        }
+        target.set(key, v);
+        continue;
+      }
       // keep every object: when two land on the same cell, step to a free one nearby instead of dropping the second
       let kx = cx, ky = cy, n = 0;
       while (data.has(cellKey(kx, ky)) && n < 81) { n++; kx = cx + (n % 9) - 4; ky = cy + Math.floor(n / 9) - 4; }

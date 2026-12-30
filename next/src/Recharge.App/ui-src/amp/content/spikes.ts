@@ -68,6 +68,12 @@ export function spikeTile(kind: string, turn: number): { tilemap: string; name: 
   return { tilemap: (KINDS[kind] || KINDS.spike).tilemap, name: d[0], matrix: rotMatrix(turn - d[1]) };
 }
 
+export function foreignSpike(tile: { tilemap: string; name: string; matrix: readonly number[] }): { kind: string; turn: number } {
+  const kind = tile.tilemap === 'blueSpikes' ? 'blue' : tile.tilemap === 'orangeSpikes' ? 'orange' : DEFS.dark.some((d) => d[0] === tile.name) ? 'dark' : 'spike';
+  const base = DEFS[kind].find((d) => d[0] === tile.name)?.[1] ?? 0;
+  return { kind, turn: (base + quarterTurnsOf(tile.matrix)) % 4 };
+}
+
 // ---- seating: which way an automatic spike points ----
 const SEAT_DIR: Array<[number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
@@ -193,10 +199,9 @@ export const spikes: ContentType = {
     // a map made elsewhere: its spike tiles, the kind from the tilemap, the direction from the tile and its matrix
     for (const t of foreignTiles(json)) {
       if (!SPIKE_TILEMAPS.has(t.tilemap)) continue;
-      const kind = t.tilemap === 'blueSpikes' ? 'blue' : t.tilemap === 'orangeSpikes' ? 'orange' : DEFS.dark.some((d) => d[0] === t.name) ? 'dark' : 'spike';
-      const base = DEFS[kind].find((d) => d[0] === t.name)?.[1] ?? 0;
+      const { kind, turn } = foreignSpike(t);
       const color = t.color ? '#' + t.color.slice(0, 3).map((n) => Math.round(Math.max(0, Math.min(1, +n || 0)) * 255).toString(16).padStart(2, '0')).join('') : undefined;
-      map.layer(SPIKES).set(cellKey(t.x, t.y), spikeValue(kind, (base + quarterTurnsOf(t.matrix)) % 4, color));
+      map.layer(SPIKES).set(cellKey(t.x, t.y), spikeValue(kind, turn, color));
     }
   },
 };

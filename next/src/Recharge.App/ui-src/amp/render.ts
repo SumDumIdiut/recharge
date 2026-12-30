@@ -8,6 +8,8 @@ import type { AmpMap } from './core/map.js';
 import { dataLayer } from './core/layers.js';
 import { CELL, cellKey, parseKey, type Cell } from './core/types.js';
 import { drawBackdrop, type BackdropId } from './backdrop.js';
+import { isBaseLevelExport } from './content/nativeTiles.js';
+import { mapBounds } from './model.js';
 
 export const CHUNK = 16;
 const CHUNK_PX = CHUNK * CELL;
@@ -71,6 +73,7 @@ export function drawLive(env: DrawEnv, map: AmpMap, at: (x: number, y: number) =
 /** The painted cells in 16x16-cell pictures, redrawn only where a cell (or a neighbour: tiles autotile) changed. */
 export class ChunkCache {
   private chunks = new Map<string, HTMLCanvasElement | null>();
+  private overview: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number } | null = null;
   private atlas: Atlas;
   private map: AmpMap;
   drawn = 0;
@@ -80,13 +83,49 @@ export class ChunkCache {
     this.atlas = atlas;
   }
 
-  setMap(map: AmpMap): void { this.map = map; this.chunks.clear(); }
-  setAtlas(atlas: Atlas): void { this.atlas = atlas; this.chunks.clear(); }
-  clear(): void { this.chunks.clear(); }
+  setMap(map: AmpMap): void { this.map = map; this.clear(); }
+  setAtlas(atlas: Atlas): void { this.atlas = atlas; this.clear(); }
+  clear(): void { this.chunks.clear(); this.overview = null; }
 
   /** A cell changed: its picture and its neighbours' are stale. */
   invalidate(x: number, y: number, r = 2): void {
+    this.overview = null;
     for (let dx = -r; dx <= r; dx += r) for (let dy = -r; dy <= r; dy += r) this.chunks.delete(chunkOf(x + dx) + ',' + chunkOf(y + dy));
+  }
+
+  /** A fitted native export spans thousands of cells. Rasterize its sparse
+   * tile layers once at overview resolution instead of building full-size chunks. */
+  private drawOverview(ctx: CanvasRenderingContext2D, cam: Camera): void {
+    if (!this.overview) {
+      const bounds = mapBounds(this.map);
+      if (!bounds) return;
+      const w = bounds.x1 - bounds.x0, h = bounds.y1 - bounds.y0;
+      const scale = Math.min(1, 2048 / Math.max(w, h));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(w * scale);
+      canvas.height = Math.ceil(h * scale);
+      const surface = canvas.getContext('2d') as CanvasRenderingContext2D;
+      surface.imageSmoothingEnabled = true;
+      const env = { ctx: surface, atlas: this.atlas };
+      for (const layer of this.map.layerDefs) {
+        if (!layer.visible) continue;
+        for (const content of CONTENT) {
+          if (content.live || content.layer === COURSE) continue;
+          const id = dataLayer(content.layer, layer.id);
+          const cells = this.map.layers[id];
+          if (!cells) continue;
+          for (const [key, value] of cells) {
+            const { x, y } = parseKey(key);
+            content.draw(env, this.map, x, y, value, (x - bounds.x0) * scale, (bounds.y1 - y - 1) * scale, scale, id);
+          }
+        }
+      }
+      this.overview = { canvas, x: bounds.x0 * CELL, y: bounds.y1 * CELL, w: w * CELL, h: h * CELL };
+    }
+    const { canvas, x, y, w, h } = this.overview;
+    const [sx, sy] = cam.toScreen(x, y);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(canvas, sx, sy, w * cam.zoom, h * cam.zoom);
   }
 
   private build(cx: number, cy: number): HTMLCanvasElement | null {
@@ -108,10 +147,15 @@ export class ChunkCache {
 
   draw(ctx: CanvasRenderingContext2D, cam: Camera): void {
     const v = cam.visible();
+    const x0 = chunkOf(v.x0), x1 = chunkOf(v.x1), y0 = chunkOf(v.y0), y1 = chunkOf(v.y1);
+    if (isBaseLevelExport(this.map.raw) && (x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CHUNKS) {
+      this.drawOverview(ctx, cam);
+      return;
+    }
     const px = CHUNK_PX * cam.zoom;
     ctx.imageSmoothingEnabled = cam.zoom < 1;
-    for (let cy = chunkOf(v.y0); cy <= chunkOf(v.y1); cy++) {
-      for (let cx = chunkOf(v.x0); cx <= chunkOf(v.x1); cx++) {
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
         const id = cx + ',' + cy;
         let cv = this.chunks.get(id);
         if (cv === undefined) {

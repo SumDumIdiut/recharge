@@ -5,7 +5,9 @@ import { MOVERS, activationOf, cycleSeconds, initialSeconds, limitStep, norm, of
 import { boxMotion, PHYSICS_BOXES, physicsBoxAt } from '../content/physicsBoxes.js';
 import { eachLayer } from '../core/layers.js';
 import { VINE, parseVine, vineBoxes } from '../content/vines.js';
-import { SPIKES, parseSpike, spikeBox, spikeTurn } from '../content/spikes.js';
+import { SPIKES, foreignSpike, parseSpike, spikeBox, spikeTurn } from '../content/spikes.js';
+import { NATIVE_TILES, type NativeTile } from '../content/nativeTiles.js';
+import { SPIKE_TILEMAPS } from '../core/foreign.js';
 import { TRIGGERS } from '../content/triggers.js';
 import { CAMERA_ZONES, NATIVE_OBJECTS, cameraZoneOf, endpoints, pairedEndpoint, type NativeObject } from '../content/nativeObjects.js';
 import { NODES } from '../nodes/content.js';
@@ -142,13 +144,24 @@ export const END_HALF_WIDTH = END_BOX.w / 2;
 
 export function buildWorld(map: AmpMap): World {
   const hazards: Box[] = [];
+  const addSpike = (x: number, y: number, turn: number): void => {
+    const b = spikeBox(turn);
+    const mx = x * CELL + CELL / 2, my = y * CELL + CELL / 2;
+    hazards.push({ x: mx + b.x0, y: my + b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 });
+  };
   for (const [key, value] of map.layer(SPIKES)) {
     const s = parseSpike(value);
     if (!s) continue;
     const c = parseKey(key);
-    const b = spikeBox(spikeTurn(map, SPIKES, c.x, c.y, s));
-    const mx = c.x * CELL + CELL / 2, my = c.y * CELL + CELL / 2;
-    hazards.push({ x: mx + b.x0, y: my + b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 });
+    addSpike(c.x, c.y, spikeTurn(map, SPIKES, c.x, c.y, s));
+  }
+  for (const { data } of eachLayer(map, NATIVE_TILES)) {
+    for (const [key, value] of data) {
+      const tile = value as NativeTile;
+      if (!SPIKE_TILEMAPS.has(tile.tilemap)) continue;
+      const c = parseKey(key);
+      addSpike(c.x, c.y, foreignSpike(tile).turn);
+    }
   }
   // thorn vines are deadly inside their outline (boxes from the cell's middle)
   for (const { data } of eachLayer(map, VINE)) {
