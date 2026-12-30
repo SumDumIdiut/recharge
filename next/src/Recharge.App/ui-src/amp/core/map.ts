@@ -15,6 +15,14 @@ export interface ImageAsset {
   dirty?: boolean;
 }
 
+/** One music file the map carries in its own `assets/` folder, picked by a Music trigger as `asset:<name>`. */
+export interface MusicAsset {
+  /** The file name under the map's `assets/` folder; unique within the map (images included, they share the folder). */
+  name: string;
+  /** For a fresh import not copied yet: the file on disk the bridge copies into `assets/` on the next save. */
+  source?: string;
+}
+
 export class AmpMap {
   name = 'Untitled map';
   description = '';
@@ -28,6 +36,8 @@ export class AmpMap {
   hiddenGroups: string[] = [];
   /** The map's own uploaded images (file name + a data URL for drawing). Their names save as the file's `images`; the bytes live in the map's `assets/` folder. */
   images: ImageAsset[] = [];
+  /** The map's own imported music files. Their names save as the file's `musicFiles`; the files live in the map's `assets/` folder. */
+  musicFiles: MusicAsset[] = [];
   /** The loaded file, kept so what the Amplifier does not edit (player rules, music, other objects) is saved back untouched. */
   raw: Json | null = null;
   private listeners: MapListener[] = [];

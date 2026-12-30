@@ -12,6 +12,7 @@ import { eachLayer } from '../core/layers.js';
 import { CELL, parseKey, type Json } from '../core/types.js';
 import type { JsonSink } from './sink.js';
 import { activeImages } from '../images.js';
+import { activeMusic, importMusic, musicLabel } from '../music.js';
 import { ampLayer, boolOption, numberOption, selectOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
 import { TRADE_TRIGGERS, signalName } from './trade.js';
 
@@ -88,7 +89,7 @@ const norm = (v: unknown): Trigger => ({ kind: 'background', w: 256, h: 256, ...
 export function triggerLabel(t: Trigger): string {
   const k = kindOf(t), d = TRIGGER_KINDS[k];
   if (k === 'media') {
-    const music = !t.music ? '' : t.music === 'level' ? 'level music' : t.music === 'none' ? 'silence' : (GAME_TRACKS.find(([id]) => 'game:' + id === t.music)?.[1] ?? t.music);
+    const music = !t.music ? '' : t.music === 'level' ? 'level music' : t.music === 'none' ? 'silence' : (GAME_TRACKS.find(([id]) => 'game:' + id === t.music)?.[1] ?? t.music.replace(/^asset:/, ''));
     const bg = !t.background ? '' : t.background === 'level' ? 'level background' : t.background.image;
     return [music ? '♪ ' + music : '', bg ? 'bg ' + bg : ''].filter(Boolean).join('  ·  ') || 'TRIGGER (does nothing yet)';
   }
@@ -98,7 +99,7 @@ export function triggerLabel(t: Trigger): string {
     : k === 'abilities' ? ' ' + [t.setJumps ? (t.airJumps ?? 0) + 'j' : '', t.setDashes ? (t.airDashes ?? 0) + 'd' : ''].filter(Boolean).join(' ')
     : k === 'slowmo' ? ' x' + (t.timeScale ?? 0.5)
     : k === 'background' ? ' ' + (!t.background ? 'none' : t.background === 'level' ? 'level' : t.background.image)
-    : k === 'music' ? ' ' + (t.music === 'none' ? 'silence' : t.music === 'level' ? 'level' : (GAME_TRACKS.find(([id]) => 'game:' + id === t.music)?.[1] ?? t.music ?? ''))
+    : k === 'music' ? ' ' + (t.music === 'none' ? 'silence' : t.music === 'level' ? 'level' : (GAME_TRACKS.find(([id]) => 'game:' + id === t.music)?.[1] ?? (t.music ?? '').replace(/^asset:/, '')))
     : k === 'sfx' ? ': ' + (t.sound || '?')
     : k === 'wind' ? ` ${t.wx || 0}, ${t.wy || 0}` : '';
   return d.label.toUpperCase() + extra + (t.once ? ' (once)' : '') + (t.tradeSignal && TRADE_TRIGGERS.has(k) ? ' [Trade: ' + signalName(t.tradeSignal) + ']' : '');
@@ -137,6 +138,21 @@ const num = (key: keyof Trigger, label: string, def: number, extra: Partial<Opti
 });
 
 const MUSIC_CHOICES = [{ value: '', label: 'No change' }, { value: 'level', label: "The level's own" }, { value: 'none', label: 'Silence' }, ...GAME_TRACKS.map(([id, t]) => ({ value: 'game:' + id, label: t }))];
+
+/** The game's tracks, then the map's imported music (and the trigger's own file, if the map no longer lists it, so it stays selectable). */
+export function musicChoices(current?: string): Array<{ value: string; label: string }> {
+  const imported = activeMusic().map((m) => ({ value: 'asset:' + m.name, label: musicLabel(m.name) }));
+  const stray = current?.startsWith('asset:') && !imported.some((c) => c.value === current) ? [{ value: current, label: musicLabel(current.slice(6)) }] : [];
+  return [...MUSIC_CHOICES, ...imported, ...stray];
+}
+
+/** The "Import music…" button under a music choice: the page picks the file and points this trigger at it. */
+const IMPORT_MUSIC: OptionDef = {
+  key: 'importMusic', label: 'Import music…', type: 'button',
+  hint: 'Add your own .ogg, .mp3 or .wav file. It is saved into this map\'s folder and goes with the map when you upload it.',
+  get: () => null,
+  set: (v) => { importMusic(); return v; },
+};
 
 export const triggers: ContentType = {
   id: 'triggers',
@@ -182,7 +198,7 @@ export const triggers: ContentType = {
       set: (v, x) => ({ ...newTrigger(String(x)), w: norm(v).w, h: norm(v).h, ...(norm(v).once ? { once: true } : {}), ...(norm(v).invisible === true ? { invisible: true } : {}), ...(TRADE_TRIGGERS.has(String(x)) && norm(v).tradeSignal ? { tradeSignal: norm(v).tradeSignal } : {}), kind: String(x) }),
     }, boolOption('invisible', 'Invisible in game', false, { hint: 'Hides the coloured trigger box in the game while keeping the trigger active and visible in Amplifier.' })];
     if (k === 'media' || k === 'background') {
-      if (k === 'media') out.push({ ...selectOption('music', 'Music', '', MUSIC_CHOICES), get: (v) => norm(v).music ?? '', set: (v, x) => { const { music: _m, ...rest } = norm(v); return String(x) ? { ...rest, music: String(x) } : rest; } });
+      if (k === 'media') out.push({ ...selectOption('music', 'Music', '', musicChoices(t.music)), get: (v) => norm(v).music ?? '', set: (v, x) => { const { music: _m, ...rest } = norm(v); return String(x) ? { ...rest, music: String(x) } : rest; } }, IMPORT_MUSIC);
       const custom = typeof t.background === 'object';
       // The map's own images (uploaded with "+ Add image" in the Images palette) can be switched to; one the map no longer lists is kept as "Image from the file".
       const mapImages = activeImages().map((i) => i.name);
@@ -231,7 +247,7 @@ export const triggers: ContentType = {
       { ...boolOption('giveWallJump', 'Unlock wall jump', false), get: (v) => norm(v).giveWallJump ?? false, set: (v, x) => patch(v, { giveWallJump: !!x }) },
     );
     if (k === 'slowmo') out.push(num('timeScale', 'Time scale', 0.5, { min: 0.05, max: 10, step: 0.05, unit: 'x', hint: 'Below 1 = slow-mo, above 1 = fast-forward.' }));
-    if (k === 'music') out.push({ ...selectOption('music', 'Music', 'game:Area1Track1', MUSIC_CHOICES), get: (v) => norm(v).music ?? '', set: (v, x) => patch(v, { music: String(x) }) });
+    if (k === 'music') out.push({ ...selectOption('music', 'Music', 'game:Area1Track1', musicChoices(t.music)), get: (v) => norm(v).music ?? '', set: (v, x) => patch(v, { music: String(x) }) }, IMPORT_MUSIC);
     if (k === 'sfx') out.push(textOption('sound', 'Sound name', '', { hint: 'The name of a game sound clip (e.g. a jump or coin sound).' }), num('volume', 'Volume', 1, { min: 0, max: 1, step: 0.05 }));
     if (k === 'wind') out.push(num('wx', 'Push right', 0, { min: -2000, max: 2000, step: 20, unit: 'u/s' }), num('wy', 'Push up', 0, { min: -2000, max: 2000, step: 20, unit: 'u/s', hint: 'A steady push while the player is inside.' }));
     if (k !== 'zoom' && k !== 'kill' && k !== 'boost' && k !== 'slowmo' && k !== 'wind') out.push(boolOption('once', 'Only the first time', false));

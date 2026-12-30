@@ -66,6 +66,8 @@ export function toMapJson(map: AmpMap): Json {
   const out: Json = { formatVersion: 1, ...raw, name: map.name, description: map.description };
   // the map's own uploaded images, by file name (the bytes live in the map's assets/ folder, written by the bridge on save)
   out.images = map.images.map((i) => i.name);
+  // the map's own imported music, by file name (copied into the map's assets/ folder by the bridge on save)
+  if (map.musicFiles.length || Array.isArray(raw.musicFiles)) out.musicFiles = map.musicFiles.map((m) => m.name);
   out.customImages = Array.isArray(raw.customImages) ? raw.customImages : [];
   out.levelOrigin = Array.isArray(raw.levelOrigin) ? raw.levelOrigin : [0, 9];
   // Content can request an unlock (e.g. a zip mover), but a map creator's
@@ -114,6 +116,7 @@ export function fromMapJson(json: Json): AmpMap {
   map.raw = json;
   // the map's own image file names; their data URLs (for drawing) are filled in later from the map's assets/ folder (pages/amp.ts)
   if (Array.isArray(json.images)) map.images = (json.images as unknown[]).filter((n): n is string => typeof n === 'string' && n.length > 0).map((name) => ({ name, url: '' }));
+  if (Array.isArray(json.musicFiles)) map.musicFiles = (json.musicFiles as unknown[]).filter((n): n is string => typeof n === 'string' && n.length > 0).map((name) => ({ name }));
   const amp = json.amp as { layerDefs?: EditorLayer[]; backdrop?: string; parallax?: boolean; hiddenGroups?: unknown; nodeDefs?: Record<string, unknown>; layers?: Record<string, Array<[string, unknown]>> } | undefined;
   if (amp?.nodeDefs) registerNodeDefs(amp.nodeDefs);
   if (amp && typeof amp.backdrop === 'string' && BACKDROPS.some((b) => b.id === amp.backdrop)) map.backdrop = amp.backdrop;

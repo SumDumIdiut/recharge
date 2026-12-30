@@ -77,6 +77,36 @@ namespace Recharge.App.Amp
             }
         }
 
+        /// <summary>An imported music file bigger than this is refused (a long song as .ogg is a few MB; .wav runs larger).</summary>
+        public const long MaxMusicBytes = 100L * 1024 * 1024;
+
+        private static readonly string[] MusicExtensions = { ".ogg", ".mp3", ".wav" };
+
+        /// <summary>
+        /// Copies the map's freshly imported music files into its <c>assets/</c> folder: each (name, source path) pair names the file
+        /// to write and the file on disk to copy. The name must be a plain file name and both must be .ogg, .mp3 or .wav (what the
+        /// game can play); a missing source is refused with its name. Existing files of the same name are replaced atomically.
+        /// </summary>
+        public static void CopyMusic(string game, string id, IReadOnlyList<(string Name, string Source)> music)
+        {
+            if (music == null || music.Count == 0) return;
+            string dir = Path.Combine(CreateService.Child(MapsDir(game), id), "assets");
+            Directory.CreateDirectory(dir);
+            foreach (var (name, source) in music)
+            {
+                string safe = SafeAssetName(name);
+                if (Array.IndexOf(MusicExtensions, Path.GetExtension(safe).ToLowerInvariant()) < 0 || Array.IndexOf(MusicExtensions, Path.GetExtension(source).ToLowerInvariant()) < 0)
+                    throw new ArgumentException("'" + safe + "' is not an .ogg, .mp3 or .wav file");
+                if (!File.Exists(source)) throw new ArgumentException("the music file was not found: " + Path.GetFileName(source));
+                if (new FileInfo(source).Length > MaxMusicBytes) throw new ArgumentException("'" + Path.GetFileName(source) + "' is over 100 MB");
+                string file = Path.Combine(dir, safe);
+                if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(file), StringComparison.Ordinal)) continue; // already in place
+                string temp = file + ".tmp-" + Environment.ProcessId;
+                File.Copy(source, temp, true);
+                File.Move(temp, file, true);
+            }
+        }
+
         /// <summary>The map's named image files as data URLs, for the editor to draw. Missing or unreadable files are skipped.</summary>
         public static List<(string Name, string DataUrl)> ReadAssets(string game, string id, IEnumerable<string> names)
         {

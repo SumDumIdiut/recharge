@@ -16,6 +16,8 @@ export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 let active: AmpMap | null = null;
 export function setActiveImageMap(map: AmpMap | null): void { active = map; }
 export function activeImages(): ImageAsset[] { return active?.images ?? []; }
+/** The map the editor has open (null when none). */
+export function activeMap(): AmpMap | null { return active; }
 
 export function imageByName(map: AmpMap, name: string): ImageAsset | undefined {
   return map.images.find((i) => i.name === name);

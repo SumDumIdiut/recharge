@@ -15,6 +15,7 @@ import type { InstalledData } from '../lib/library.js';
 import { backgroundPanel, brushPicker, layersPanel, propertiesPanel, rulesPanel, statusBar, toolPalette } from '../amp/ui/panels.js';
 import { TOOLS } from '../amp/tools/index.js';
 import { clearPreviewCache } from '../amp/preview.js';
+import { addMusicFile, MUSIC_EXTENSIONS, setMusicImporter } from '../amp/music.js';
 import type { PageModule } from '../router.js';
 
 // The Amplifier is beta-only for now: on the stable channel it shows a "coming soon" dialog instead of opening.
@@ -102,6 +103,24 @@ export const ampPage: PageModule = {
     editor.onChange = markDirty;
     editor.onState = refresh;
 
+    // "Import music…" on a Music trigger: choose a file, add it to the map (copied into its assets/ folder on save), and point the
+    // selected trigger, or the brush when nothing is selected, at it.
+    setMusicImporter(() => {
+      call<{ paths?: string[] }>('files.pick', { title: 'Choose a music file', filters: [{ name: 'Music (.ogg, .mp3, .wav)', extensions: MUSIC_EXTENSIONS }], multiple: false })
+        .then((reply) => {
+          const path = Array.isArray(reply.paths) ? reply.paths[0] : undefined;
+          if (!path) return;
+          const asset = addMusicFile(editor.map, path);
+          const choice = 'asset:' + asset.name;
+          const cur = editor.selected();
+          if (cur && cur.content.id === 'triggers') editor.editSelection({ ...(cur.value as object), music: choice });
+          else if (editor.state.draft && typeof editor.state.draft === 'object') editor.setDraft({ ...(editor.state.draft as object), music: choice });
+          markDirty();
+          toast('Added ' + asset.name + '. Save to copy it into the map.', 'success');
+        })
+        .catch((error) => toast('Could not import the music: ' + describeError(error), 'error'));
+    });
+
     const side = h('div', { className: 'amp-side' }, picker.el);
     const inspector = h('div', { className: 'amp-inspector' }, props.el, layers.el, backdrop.el, rules.el);
     const top = h('div', { className: 'amp-bar' }, backButton, nameInput, undoButton, redoButton, fitButton, h('span', { className: 'amp-spacer' }), status, loadButton, testButton, hotSwapButton, uploadButton, saveButton);
@@ -129,7 +148,12 @@ export const ampPage: PageModule = {
           const assets = editor.map.images
             .filter((i) => i.dirty && i.url)
             .map((i) => ({ name: i.name, b64: i.url.slice(i.url.indexOf(',') + 1) }));
-          const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)), ...(assets.length ? { assets } : {}) });
+          // imported music not copied yet travels as a path; the bridge copies the file into the map's assets/ folder
+          const music = editor.map.musicFiles.filter((m) => m.source).map((m) => ({ name: m.name, path: m.source as string }));
+          const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)), ...(assets.length ? { assets } : {}), ...(music.length ? { music } : {}) });
+          // the files sent are in the map's folder now (one imported while this save ran keeps its path for the next save)
+          const sent = new Set(music.map((m) => m.name));
+          for (const m of editor.map.musicFiles) if (sent.has(m.name)) delete m.source;
           if (!mapId) window.history.replaceState(null, '', '#/amp/' + encodeURIComponent(result.id));
           mapId = result.id;
           clearPreviewCache();
@@ -292,6 +316,7 @@ export const ampPage: PageModule = {
       window.clearInterval(gameTimer);
       closeLoadMenu();
       window.removeEventListener('keydown', onKey);
+      setMusicImporter(null);
       editor.dispose();
       root.remove();
       document.body.classList.remove('amp-open');

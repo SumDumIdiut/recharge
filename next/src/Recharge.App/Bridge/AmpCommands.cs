@@ -62,6 +62,8 @@ namespace Recharge.App.Bridge
             string folder = AmpService.Save(game, id, Required(args, "name"), Required(args, "map"));
             // freshly uploaded images ride along as base64 and land in the map's assets/ folder
             AmpService.WriteAssets(game, folder, ReadAssetArgs(args));
+            // imported music travels as a path on disk and is copied into the same folder
+            AmpService.CopyMusic(game, folder, ReadMusicArgs(args));
             Library.InstalledCache.Invalidate();
             var result = new JsonObject();
             result["id"] = new JsonString(folder);
@@ -82,6 +84,21 @@ namespace Recharge.App.Bridge
                 try { bytes = Convert.FromBase64String(b64.Value); }
                 catch (FormatException) { throw new ArgumentException("image '" + name.Value + "' is not valid base64"); }
                 list.Add((name.Value, bytes));
+            }
+            return list;
+        }
+
+        /// <summary>The `music` argument: a list of { name, path } for imported music files not yet copied into the map's assets/ folder.</summary>
+        private static List<(string Name, string Source)> ReadMusicArgs(JsonObject args)
+        {
+            var list = new List<(string, string)>();
+            if (!args.TryGetValue("music", out JsonNode node) || node is not JsonArray arr) return list;
+            foreach (JsonNode item in arr)
+            {
+                if (item is not JsonObject obj) continue;
+                if (!obj.TryGetValue("name", out JsonNode n) || n is not JsonString name || string.IsNullOrEmpty(name.Value)) continue;
+                if (!obj.TryGetValue("path", out JsonNode p) || p is not JsonString path || string.IsNullOrEmpty(path.Value)) continue;
+                list.Add((name.Value, path.Value));
             }
             return list;
         }
